@@ -6,6 +6,11 @@ members = ["crates/haptics-core", "crates/haptics-hal", "crates/haptics-cli", "a
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/JoseanMeonez/mx4-game-haptics"
+homepage = "https://github.com/JoseanMeonez/mx4-game-haptics#readme"
+description = "Ultra-low-latency audio-to-haptics engine and tray app for the Logitech MX Master 4 over raw HID++ 2.0."
+keywords = ["haptics", "logitech", "hidpp", "audio", "tauri"]
+categories = ["hardware-support", "multimedia::audio", "gui"]
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
