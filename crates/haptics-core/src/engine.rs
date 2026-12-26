@@ -62,7 +62,7 @@ impl AudioConsumer {
 
 #[must_use]
 pub fn audio_ring(capacity_samples: usize) -> (AudioProducer, AudioConsumer) {
-    let rb = HeapRb::<f32>::new(capacity_samples);
+    let rb = HeapRb::<f32>::new(capacity_samples.max(1));
     let (prod, cons) = rb.split();
     (AudioProducer { inner: prod }, AudioConsumer { inner: cons })
 }

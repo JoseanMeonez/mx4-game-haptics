@@ -129,6 +129,8 @@ impl AtomicConfig {
         }
     }
 
+    /// Applies `params` using `Relaxed` atomics; assumes a single control-plane writer so
+    /// `hardware_config_changed` detection stays race-free.
     pub fn update(&self, params: DspParams) -> ConfigChange {
         let p = params.clamped();
         let prev_enabled = self.enabled.swap(p.enabled, Ordering::Relaxed);

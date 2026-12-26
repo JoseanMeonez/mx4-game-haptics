@@ -124,3 +124,18 @@ fn invalid_report_length_or_id_returns_error() {
         Err(HidppError::InvalidReportId(0x10))
     );
 }
+
+#[test]
+fn short_error_frame_reports_device_error_before_length_check() {
+    let short_error = [0x10, 0xff, 0xff, 0x0b, 0x0f, 0x05, 0x00];
+    assert_eq!(
+        decode_haptic_status(&short_error),
+        Err(HidppError::DeviceError(0x05))
+    );
+
+    let short_plain = [0x10, 0xff, 0x0b, 0x0f];
+    assert_eq!(
+        decode_haptic_status(&short_plain),
+        Err(HidppError::InvalidLength(4))
+    );
+}

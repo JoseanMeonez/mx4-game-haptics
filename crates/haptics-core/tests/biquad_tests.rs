@@ -42,3 +42,19 @@ fn live_cutoff_update_and_reset_keep_state_clean() {
     filter.reset();
     assert_eq!(filter.process_sample(0.0), 0.0);
 }
+
+#[test]
+fn non_finite_cutoffs_produce_finite_output() {
+    let mut filter = BiquadLowPass::new(48_000.0, f32::NAN);
+    assert!(filter.process_sample(0.5).is_finite());
+
+    filter.set_cutoff(f32::NAN);
+    assert!(filter.process_sample(0.5).is_finite());
+
+    let mut live_filter = BiquadLowPass::new(48_000.0, 60.0);
+    live_filter.set_cutoff(f32::NAN);
+    assert!(live_filter.process_sample(0.5).is_finite());
+
+    let mut inf_filter = BiquadLowPass::new(48_000.0, f32::INFINITY);
+    assert!(inf_filter.process_sample(0.5).is_finite());
+}

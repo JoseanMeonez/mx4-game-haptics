@@ -105,3 +105,49 @@ fn worker_skips_dispatch_when_disabled_and_stays_under_latency_budget() {
     assert!(worker.sink().played.is_empty());
     assert!(elapsed.as_millis() < 100, "100 blocks took {elapsed:?}");
 }
+
+fn varied_params(i: u32) -> DspParams {
+    DspParams {
+        lowpass_hz: 80.0 + (i % 5) as f32 * 10.0,
+        threshold: 0.15 + (i % 3) as f32 * 0.05,
+        cooldown_ms: 16 + (i % 4) * 4,
+        ..DspParams::default()
+    }
+}
+
+#[test]
+fn zero_capacity_ring_and_zero_channels_do_not_panic() {
+    let (mut producer, _consumer) = audio_ring(0);
+    assert_eq!(producer.push_interleaved(&[1.0, 2.0], 0), 0);
+}
+
+#[test]
+fn concurrent_producer_config_and_worker_run_without_deadlock() {
+    let (mut producer, consumer) = audio_ring(BLOCK_SIZE * 32);
+    let config = Arc::new(AtomicConfig::new(DspParams::default()));
+    let clock = FakeClock(AtomicU64::new(0));
+    let mut worker =
+        HapticsWorker::new(consumer, SpySink::new(), config.clone(), clock, 48_000.0, 4);
+    let block = [0.25f32; BLOCK_SIZE];
+
+    std::thread::scope(|scope| {
+        let producer_thread = scope.spawn(move || {
+            for _ in 0..32 {
+                let _ = producer.push_mono(&block);
+            }
+        });
+        let config_thread = scope.spawn(move || {
+            for i in 0..128u32 {
+                let _ = config.update(varied_params(i));
+            }
+        });
+        scope.spawn(move || {
+            for i in 0..32u64 {
+                worker.clock().0.store(i * 5, Ordering::Relaxed);
+                let _ = worker.poll_once();
+            }
+        });
+        producer_thread.join().expect("producer thread");
+        config_thread.join().expect("config thread");
+    });
+}

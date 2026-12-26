@@ -96,6 +96,9 @@ fn header(device_index: u8, feature_index: u8, function_id: u8, sw_id: u8) -> Lo
 }
 
 fn validate_response(report: &[u8]) -> Result<(), HidppError> {
+    if report.len() >= 7 && report[0] == 0x10 && report[2] == ERROR_FEATURE_SLOT {
+        return Err(HidppError::DeviceError(report[5]));
+    }
     if report.len() < LONG_REPORT_LEN {
         return Err(HidppError::InvalidLength(report.len()));
     }

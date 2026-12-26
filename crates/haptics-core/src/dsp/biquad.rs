@@ -74,5 +74,10 @@ impl BiquadLowPass {
 }
 
 fn clamp_cutoff(sample_rate: f32, cutoff_hz: f32) -> f32 {
-    cutoff_hz.clamp(1.0, sample_rate * 0.45)
+    let max_cutoff = sample_rate * 0.45;
+    if cutoff_hz.is_finite() {
+        cutoff_hz.clamp(1.0, max_cutoff)
+    } else {
+        120.0_f32.clamp(1.0, max_cutoff)
+    }
 }
