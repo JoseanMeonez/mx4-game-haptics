@@ -1,10 +1,12 @@
 use haptics_core::engine::audio_ring;
 use haptics_core::ports::AudioTarget;
 use haptics_hal::audio::coreaudio_bridge::{
-    ingest_coreaudio_interleaved_f32, ingest_coreaudio_planar_f32, CoreAudioTapPlan,
-    TccSilenceTracker,
+    aggregate_device_uid, ingest_coreaudio_interleaved_f32, ingest_coreaudio_planar_f32,
+    CoreAudioTapPlan, TccSilenceTracker,
 };
-use haptics_hal::audio::pipewire_bridge::{ingest_pipewire_f32_chunk, PipeWireStreamSpec};
+use haptics_hal::audio::pipewire_bridge::{
+    ingest_pipewire_f32_chunk, should_restart_stream, PipeWireStreamSpec,
+};
 use haptics_hal::audio::platform::{linux_udev_permission_hint, macos_tcc_permission_hint};
 
 #[test]
@@ -74,4 +76,37 @@ fn permission_hints_include_udev_and_tcc_guidance() {
     assert!(tcc.contains("kTCCServiceAudioCapture"));
     assert!(tcc.contains("System Settings"));
     assert!(tcc.contains("code-sign"));
+}
+
+#[test]
+fn pipewire_target_sanitization_and_reconnect_state_helper() {
+    let valid = PipeWireStreamSpec::from_target(&AudioTarget::Process {
+        executable: "  cs2  ".to_owned(),
+    });
+    assert_eq!(valid.sanitized_target_object(), Some("cs2"));
+    let empty = PipeWireStreamSpec::from_target(&AudioTarget::Process {
+        executable: "   ".to_owned(),
+    });
+    assert_eq!(empty.sanitized_target_object(), None);
+    let nul = PipeWireStreamSpec::from_target(&AudioTarget::Process {
+        executable: "cs2\0evil".to_owned(),
+    });
+    assert_eq!(nul.sanitized_target_object(), None);
+
+    assert!(should_restart_stream(false, true, false));
+    assert!(should_restart_stream(true, false, true));
+    assert!(!should_restart_stream(false, false, true));
+    assert!(!should_restart_stream(false, false, false));
+}
+
+#[test]
+fn coreaudio_aggregate_uid_differs_from_subtap_uid() {
+    let uid = aggregate_device_uid("ABC-123");
+    assert!(uid.contains("ABC-123"));
+    assert_ne!(uid, "ABC-123");
+    let (mut prod, _cons) = audio_ring(16);
+    assert_eq!(
+        ingest_coreaudio_planar_f32(&[&[], &[]], &mut prod),
+        (0, true)
+    );
 }

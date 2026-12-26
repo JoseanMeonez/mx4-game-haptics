@@ -10,7 +10,9 @@ pub mod active_app_macos;
 #[cfg(windows)]
 pub mod active_app_windows;
 
-pub use proc_name::{executable_from_path_str, executable_from_proc_comm};
+pub use proc_name::{
+    executable_from_path_str, executable_from_proc_comm, executable_from_proc_exe,
+};
 pub use schema::{parse_profiles_toml, serialize_profiles_toml};
 pub use toml_store::{
     default_profiles_path, TomlProfileStore, CONFIG_DIR_NAME, PROFILES_FILE_NAME,

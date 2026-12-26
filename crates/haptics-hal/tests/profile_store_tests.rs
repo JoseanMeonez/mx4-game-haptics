@@ -2,12 +2,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use haptics_core::config::{DspParams, ProfileCollection, ProfileMode};
+use haptics_core::config::{DspParams, HapticProfile, ProfileCollection, ProfileMode};
 use haptics_core::ports::{AudioTarget, ProfileStore};
 use haptics_core::profiles::DEFAULT_PROFILE_NAME;
 use haptics_hal::profiles::{
-    default_profiles_path, parse_profiles_toml, TomlProfileStore, CONFIG_DIR_NAME,
-    PROFILES_FILE_NAME,
+    default_profiles_path, parse_profiles_toml, serialize_profiles_toml, TomlProfileStore,
+    CONFIG_DIR_NAME, PROFILES_FILE_NAME,
 };
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -18,6 +18,17 @@ fn temp_profiles_path(label: &str) -> PathBuf {
         .join(format!("mx4-haptics-{label}-{}-{id}", std::process::id()))
         .join(PROFILES_FILE_NAME)
 }
+
+const NON_FINITE_TOML: &str = r#"
+active_mode = "auto"
+selected_profile = "default"
+audio_target = { kind = "system" }
+
+[profiles.default]
+lowpass_hz = nan
+threshold = inf
+heavy_threshold_multiplier = -inf
+"#;
 
 const SPEC_TOML: &str = r#"
 active_mode = "auto"
@@ -113,4 +124,80 @@ fn invalid_toml_returns_storage_error_and_default_path_matches_spec() {
     assert!(parse_profiles_toml("not = [valid toml").is_err());
     let default_path = default_profiles_path().expect("default path");
     assert!(default_path.ends_with(PathBuf::from(CONFIG_DIR_NAME).join(PROFILES_FILE_NAME)));
+}
+
+#[test]
+fn rejects_empty_process_target_and_duplicate_trimmed_profile_names() {
+    let empty_target = r#"
+active_mode = "auto"
+selected_profile = "default"
+audio_target = { kind = "process", executable = "   " }
+
+[profiles.default]
+"#;
+    assert!(parse_profiles_toml(empty_target).is_err());
+    let duplicate = r#"
+active_mode = "auto"
+selected_profile = "default"
+audio_target = { kind = "system" }
+
+[profiles.cs2]
+intensity = 80
+
+[profiles." cs2 "]
+intensity = 90
+"#;
+    assert!(parse_profiles_toml(duplicate).is_err());
+    let mut empty_name = ProfileCollection::default();
+    empty_name.profiles.push(HapticProfile {
+        name: "   ".to_owned(),
+        ..HapticProfile::default()
+    });
+    assert!(serialize_profiles_toml(&empty_name).is_err());
+    let empty_process = ProfileCollection {
+        audio_target: AudioTarget::Process {
+            executable: "   ".to_owned(),
+        },
+        ..ProfileCollection::default()
+    };
+    assert!(serialize_profiles_toml(&empty_process).is_err());
+}
+
+#[test]
+fn clamps_non_finite_toml_floats_and_overwrites_atomically() {
+    let col = parse_profiles_toml(NON_FINITE_TOML).expect("parse non-finite floats");
+    let profile = col.find_profile(DEFAULT_PROFILE_NAME).expect("default");
+    let defaults = DspParams::default();
+    assert_eq!(profile.dsp.lowpass_hz, defaults.lowpass_hz);
+    assert_eq!(profile.dsp.threshold, defaults.threshold);
+    assert_eq!(
+        profile.dsp.heavy_threshold_multiplier,
+        defaults.heavy_threshold_multiplier
+    );
+
+    let path = temp_profiles_path("atomic-overwrite");
+    let store = TomlProfileStore::new(&path);
+    store
+        .save(&ProfileCollection::default())
+        .expect("first save");
+    let mut second = ProfileCollection::default();
+    second
+        .upsert_profile(HapticProfile {
+            name: "second".to_owned(),
+            ..HapticProfile::default()
+        })
+        .expect("upsert second");
+    second.selected_profile = "second".to_owned();
+    store.save(&second).expect("second save overwrites");
+    assert_eq!(store.load().expect("reload"), second);
+    let parent = path.parent().expect("parent");
+    let has_tmp = fs::read_dir(parent).expect("read dir").any(|entry| {
+        entry
+            .expect("entry")
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp")
+    });
+    assert!(!has_tmp);
+    let _ = fs::remove_dir_all(parent);
 }

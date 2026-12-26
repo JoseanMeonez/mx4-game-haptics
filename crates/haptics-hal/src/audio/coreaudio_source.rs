@@ -27,7 +27,7 @@ pub struct CoreAudioTapSource {
     producer: Option<AudioProducer>,
     tcc_suspected: Arc<AtomicBool>,
     handle: Option<CoreAudioTapHandle>,
-    context: Option<Box<IoProcContext>>,
+    context: Option<NonNull<IoProcContext>>,
 }
 
 impl CoreAudioTapSource {
@@ -50,6 +50,15 @@ impl CoreAudioTapSource {
     pub fn tcc_silence_suspected(&self) -> bool {
         self.tcc_suspected.load(Ordering::Relaxed)
     }
+
+    fn reclaim_context(&mut self) {
+        if let Some(ptr) = self.context.take() {
+            // SAFETY: `ptr` was created from `Box::into_raw` in `start` and is reclaimed
+            // exactly once after any CoreAudio handle that used it has been dropped.
+            let ctx = unsafe { Box::from_raw(ptr.as_ptr()) };
+            self.producer = Some(ctx.producer);
+        }
+    }
 }
 
 impl AudioSource for CoreAudioTapSource {
@@ -60,26 +69,29 @@ impl AudioSource for CoreAudioTapSource {
             HapticError::AudioUnavailable("audio producer unavailable".to_owned())
         })?;
         self.tcc_suspected.store(false, Ordering::Relaxed);
-        let mut ctx = Box::new(IoProcContext {
+        let ctx = Box::new(IoProcContext {
             producer,
             silence: TccSilenceTracker::new(DEFAULT_TCC_SILENCE_THRESHOLD),
             tcc_suspected: Arc::clone(&self.tcc_suspected),
         });
-        let raw_ctx = (&mut *ctx as *mut IoProcContext).cast::<c_void>();
+        let ptr = NonNull::new(Box::into_raw(ctx)).expect("Box::into_raw never returns null");
+        self.context = Some(ptr);
         let io_proc: AudioDeviceIOProc = Some(io_proc);
-        let handle = match CoreAudioTapHandle::create_global_stereo_tap(io_proc, raw_ctx) {
+        let handle = match CoreAudioTapHandle::create_global_stereo_tap(
+            io_proc,
+            ptr.as_ptr().cast::<c_void>(),
+        ) {
             Ok(handle) => handle,
             Err(err) => {
-                self.producer = Some(ctx.producer);
+                self.reclaim_context();
                 return Err(err);
             }
         };
         if let Err(err) = handle.start() {
             drop(handle);
-            self.producer = Some(ctx.producer);
+            self.reclaim_context();
             return Err(err);
         }
-        self.context = Some(ctx);
         self.handle = Some(handle);
         Ok(())
     }
@@ -87,9 +99,7 @@ impl AudioSource for CoreAudioTapSource {
     fn stop(&mut self) {
         // Drop handle first so CoreAudio stops and destroys IOProc before reclaiming context.
         drop(self.handle.take());
-        if let Some(ctx) = self.context.take() {
-            self.producer = Some(ctx.producer);
-        }
+        self.reclaim_context();
     }
 }
 
@@ -112,23 +122,25 @@ unsafe extern "C-unwind" fn io_proc(
     if client_data.is_null() {
         return 0;
     }
-    // SAFETY: `client_data` points to a live boxed IoProcContext destroyed only after IOProc stop.
+    // SAFETY: `client_data` points to a heap IoProcContext reclaimed only after IOProc stop.
     let ctx = unsafe { &mut *client_data.cast::<IoProcContext>() };
-    // SAFETY: CoreAudio passes a valid AudioBufferList for the duration of the IOProc call.
-    let list = unsafe { input_data.as_ref() };
-    let all_silent = process_buffer_list(list, &mut ctx.producer);
+    let all_silent = process_buffer_list(input_data.as_ptr(), &mut ctx.producer);
     let suspected = ctx.silence.record_callback(all_silent);
     ctx.tcc_suspected.store(suspected, Ordering::Relaxed);
     0
 }
 
-fn process_buffer_list(list: &AudioBufferList, producer: &mut AudioProducer) -> bool {
-    let count = list.mNumberBuffers as usize;
+fn process_buffer_list(ptr: *const AudioBufferList, producer: &mut AudioProducer) -> bool {
+    // SAFETY: CoreAudio passes a valid AudioBufferList for this IOProc call; reading
+    // `mNumberBuffers` through raw pointer projection avoids narrowing provenance.
+    let count = unsafe { core::ptr::addr_of!((*ptr).mNumberBuffers).read() } as usize;
     if count == 0 {
         return true;
     }
-    // SAFETY: AudioBufferList contains `mNumberBuffers` contiguous AudioBuffer entries.
-    let buffers = unsafe { slice::from_raw_parts(list.mBuffers.as_ptr(), count) };
+    // SAFETY: `mBuffers` starts a contiguous array of `mNumberBuffers` AudioBuffer entries.
+    let base = unsafe { core::ptr::addr_of!((*ptr).mBuffers).cast::<AudioBuffer>() };
+    // SAFETY: CoreAudio guarantees `count` readable contiguous AudioBuffer entries at `base`.
+    let buffers = unsafe { slice::from_raw_parts(base, count) };
     if count == 1 {
         return process_single_buffer(&buffers[0], producer);
     }
@@ -140,8 +152,12 @@ fn process_single_buffer(buf: &AudioBuffer, producer: &mut AudioProducer) -> boo
         return true;
     }
     let len = buf.mDataByteSize as usize / core::mem::size_of::<f32>();
-    // SAFETY: CoreAudio float buffer contains `len` readable f32 samples.
-    let samples = unsafe { slice::from_raw_parts(buf.mData.cast::<f32>(), len) };
+    let samples_ptr = buf.mData.cast::<f32>();
+    if len == 0 || !samples_ptr.is_aligned() {
+        return true;
+    }
+    // SAFETY: CoreAudio float buffer contains `len` aligned, readable f32 samples.
+    let samples = unsafe { slice::from_raw_parts(samples_ptr, len) };
     let channels = buf.mNumberChannels.max(1) as usize;
     ingest_coreaudio_interleaved_f32(samples, channels, producer).1
 }
@@ -154,8 +170,12 @@ fn process_planar_buffers(buffers: &[AudioBuffer], producer: &mut AudioProducer)
             continue;
         }
         let len = buf.mDataByteSize as usize / core::mem::size_of::<f32>();
-        // SAFETY: CoreAudio planar buffer contains `len` readable f32 samples.
-        plane_ptrs[used] = unsafe { slice::from_raw_parts(buf.mData.cast::<f32>(), len) };
+        let samples_ptr = buf.mData.cast::<f32>();
+        if len == 0 || !samples_ptr.is_aligned() {
+            continue;
+        }
+        // SAFETY: CoreAudio planar buffer contains `len` aligned, readable f32 samples.
+        plane_ptrs[used] = unsafe { slice::from_raw_parts(samples_ptr, len) };
         used += 1;
     }
     ingest_coreaudio_planar_f32(&plane_ptrs[..used], producer).1

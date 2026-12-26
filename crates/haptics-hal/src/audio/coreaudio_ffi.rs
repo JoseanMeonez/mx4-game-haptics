@@ -14,8 +14,9 @@ use objc2_core_audio::{
     AudioHardwareDestroyProcessTap, AudioObjectID, CATapDescription,
 };
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
-use objc2_foundation::{NSArray, NSNumber, NSUUID};
+use objc2_foundation::{NSArray, NSNumber};
 
+use crate::audio::coreaudio_bridge::aggregate_device_uid;
 use crate::audio::platform::macos_tcc_permission_hint;
 
 const STATUS_OK: i32 = 0;
@@ -32,9 +33,8 @@ impl CoreAudioTapHandle {
         io_proc: AudioDeviceIOProc,
         client_data: *mut c_void,
     ) -> Result<Self, HapticError> {
-        let tap_id = create_process_tap()?;
-        let tap_uid = NSUUID::UUID().UUIDString();
-        let aggregate_id = match create_private_aggregate(&tap_uid.to_string()) {
+        let (tap_id, tap_uid) = create_process_tap()?;
+        let aggregate_id = match create_private_aggregate(&tap_uid) {
             Ok(id) => id,
             Err(err) => {
                 destroy_tap(tap_id);
@@ -89,23 +89,27 @@ impl Drop for CoreAudioTapHandle {
     }
 }
 
-fn create_process_tap() -> Result<AudioObjectID, HapticError> {
-    let excluded: Retained<NSArray<NSNumber>> = NSArray::new();
-    // SAFETY: `excluded` is an empty NSArray of NSNumber AudioObjectIDs and `alloc()`
-    // returns a fresh uninitialized CATapDescription for this init method.
-    let desc = unsafe {
-        CATapDescription::initStereoGlobalTapButExcludeProcesses(
-            CATapDescription::alloc(),
-            &excluded,
-        )
-    };
-    let mut tap_id: AudioObjectID = 0;
-    // SAFETY: `desc` is a live CATapDescription and `tap_id` is a valid writable pointer.
-    let status = unsafe { AudioHardwareCreateProcessTap(Some(&*desc), &mut tap_id) };
-    if status != STATUS_OK {
-        return Err(map_os_status("AudioHardwareCreateProcessTap", status));
-    }
-    Ok(tap_id)
+fn create_process_tap() -> Result<(AudioObjectID, String), HapticError> {
+    objc2::rc::autoreleasepool(|_| {
+        let excluded: Retained<NSArray<NSNumber>> = NSArray::new();
+        // SAFETY: `excluded` is an empty NSArray of NSNumber AudioObjectIDs and `alloc()`
+        // returns a fresh uninitialized CATapDescription for this init method.
+        let desc = unsafe {
+            CATapDescription::initStereoGlobalTapButExcludeProcesses(
+                CATapDescription::alloc(),
+                &excluded,
+            )
+        };
+        let mut tap_id: AudioObjectID = 0;
+        // SAFETY: `desc` is a live CATapDescription and `tap_id` is a valid writable pointer.
+        let status = unsafe { AudioHardwareCreateProcessTap(Some(&*desc), &mut tap_id) };
+        if status != STATUS_OK || tap_id == 0 {
+            return Err(map_os_status("AudioHardwareCreateProcessTap", status));
+        }
+        // SAFETY: `desc` is a live CATapDescription created above.
+        let tap_uid = unsafe { desc.UUID() }.UUIDString().to_string();
+        Ok((tap_id, tap_uid))
+    })
 }
 
 fn create_io_proc(
@@ -147,7 +151,7 @@ fn destroy_aggregate_and_tap(aggregate_id: AudioObjectID, tap_id: AudioObjectID)
 
 fn create_private_aggregate(tap_uid: &str) -> Result<AudioObjectID, HapticError> {
     let name = CFString::from_str("MX4 Haptics Private Tap");
-    let uid = CFString::from_str(&format!("com.mx4-game-haptics.tap.{tap_uid}"));
+    let uid = CFString::from_str(&aggregate_device_uid(tap_uid));
     let one = CFNumber::new_i32(1);
     let sub_dict = build_tap_sub_dictionary(tap_uid, &one);
     let tap_list = CFArray::from_retained_objects(&[sub_dict]);

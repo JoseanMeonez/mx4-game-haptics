@@ -4,6 +4,12 @@ use haptics_core::ports::AudioTarget;
 pub const DEFAULT_TCC_SILENCE_THRESHOLD: u32 = 150;
 const SILENCE_EPSILON: f32 = 1.0e-7;
 
+/// Builds the aggregate device UID distinct from the subtap UID.
+#[must_use]
+pub fn aggregate_device_uid(tap_uid: &str) -> String {
+    format!("com.mx4-game-haptics.aggregate.{tap_uid}")
+}
+
 /// Process-tap configuration plan derived from `AudioTarget`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoreAudioTapPlan {

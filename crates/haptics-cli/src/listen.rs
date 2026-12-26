@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use haptics_core::config::{AtomicConfig, DspParams};
+use haptics_core::config::{AtomicConfig, DspParams, ProfileMode};
 use haptics_core::engine::{audio_ring, HapticsWorker};
 use haptics_core::ports::{
     ActiveAppDetector, AudioSource, AudioTarget, ConnectionState, HapticError, HapticSink,
@@ -73,7 +73,7 @@ pub fn run_listen(opts: ListenOptions) -> Result<(), HapticError> {
         .map(|s| Instant::now() + Duration::from_secs(s));
     let mut backoff = BackoffSchedule::new();
     while deadline.is_none_or(|d| Instant::now() < d) {
-        drain_profile_switches(&switch_rx, &mut worker);
+        drain_profile_switches(&switch_rx, &config, &mut worker);
         if worker.sink().connection_state() == ConnectionState::Disconnected {
             if !reconnect_sink(&mut worker, &mut backoff, &config, deadline) {
                 break;
@@ -105,7 +105,11 @@ fn resolve_listen_setup(
         None => TomlProfileStore::with_default_path()?,
     };
     let collection = store.load()?;
-    let fg = PlatformActiveAppDetector::default().foreground_executable();
+    let fg = if collection.active_mode == ProfileMode::Auto {
+        PlatformActiveAppDetector::default().foreground_executable()
+    } else {
+        None
+    };
     let active = collection.resolve_active(fg.as_deref());
     let target = opts
         .process
@@ -145,21 +149,25 @@ fn start_optional_watcher(
 
 fn drain_profile_switches(
     switch_rx: &Option<mpsc::Receiver<ProfileSwitchEvent>>,
+    config: &AtomicConfig,
     worker: &mut LiveWorker,
 ) {
     let Some(rx) = switch_rx else {
         return;
     };
+    let mut hardware_changed = false;
     while let Ok(ev) = rx.try_recv() {
         println!(
             "Profile: {} (hw_changed={})",
             ev.profile_name, ev.hardware_config_changed
         );
-        if ev.hardware_config_changed {
-            let _ = worker
-                .sink_mut()
-                .set_device_config(ev.params.enabled, ev.params.intensity);
-        }
+        hardware_changed |= ev.hardware_config_changed;
+    }
+    if hardware_changed {
+        let snap = config.snapshot();
+        let _ = worker
+            .sink_mut()
+            .set_device_config(snap.enabled, snap.intensity);
     }
 }
 

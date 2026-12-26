@@ -5,8 +5,8 @@ use haptics_core::config::{AtomicConfig, DspParams, HapticProfile, ProfileCollec
 use haptics_core::ports::ActiveAppDetector;
 use haptics_core::profiles::DEFAULT_PROFILE_NAME;
 use haptics_hal::profiles::{
-    executable_from_path_str, executable_from_proc_comm, ActiveAppWatcher,
-    PlatformActiveAppDetector,
+    executable_from_path_str, executable_from_proc_comm, executable_from_proc_exe,
+    ActiveAppWatcher, PlatformActiveAppDetector,
 };
 
 struct SharedDetector(Arc<Mutex<Option<String>>>);
@@ -106,4 +106,17 @@ fn platform_active_app_detector_smoke_does_not_panic() {
     let _ = PlatformActiveAppDetector::default().foreground_executable();
     #[cfg(windows)]
     assert!(!haptics_hal::audio::process_lookup::list_running_executables().is_empty());
+}
+
+#[test]
+fn proc_exe_strips_deleted_suffix_and_normalizes() {
+    assert_eq!(
+        executable_from_proc_exe("/games/CS2 (deleted)"),
+        Some("cs2".to_owned())
+    );
+    assert_eq!(
+        executable_from_proc_exe("/games/cs2"),
+        Some("cs2".to_owned())
+    );
+    assert_eq!(executable_from_proc_exe("   (deleted)"), None);
 }

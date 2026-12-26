@@ -38,6 +38,17 @@ impl ActiveAppDetector for FakeDetector {
     }
 }
 
+fn named_profile(name: &str, intensity: u8) -> HapticProfile {
+    HapticProfile {
+        name: name.to_owned(),
+        dsp: DspParams {
+            intensity,
+            ..DspParams::default()
+        },
+        ..HapticProfile::default()
+    }
+}
+
 fn cs2_profile() -> HapticProfile {
     HapticProfile {
         name: "cs2".to_owned(),
@@ -140,4 +151,44 @@ fn profile_switcher_skips_detector_in_manual_mode_and_tracks_hw_changes() {
     let third = switcher.tick(&collection, &detector, &config).expect("ev");
     assert_eq!(third.profile_name, "cs2");
     assert_eq!(detector.calls(), calls_before);
+}
+
+#[test]
+fn resolve_active_handles_empty_profiles_without_panicking() {
+    let collection = ProfileCollection {
+        active_mode: ProfileMode::Auto,
+        selected_profile: DEFAULT_PROFILE_NAME.to_owned(),
+        audio_target: AudioTarget::SystemOutput,
+        profiles: Vec::new(),
+    };
+    assert_eq!(
+        collection.resolve_active(Some("cs2.exe")).name,
+        DEFAULT_PROFILE_NAME
+    );
+}
+
+#[test]
+fn ensure_default_trims_and_deduplicates_profile_names() {
+    let mut collection = ProfileCollection {
+        active_mode: ProfileMode::Auto,
+        selected_profile: "cs2".to_owned(),
+        audio_target: AudioTarget::SystemOutput,
+        profiles: vec![
+            named_profile(" cs2 ", 60),
+            named_profile("cs2", 80),
+            named_profile("   ", 75),
+            named_profile(" default ", 75),
+        ],
+    };
+    collection.ensure_default();
+    assert_eq!(collection.profiles.len(), 2);
+    assert_eq!(collection.profiles[0].name, "cs2");
+    assert_eq!(collection.profiles[0].dsp.intensity, 60);
+    assert_eq!(collection.profiles[1].name, DEFAULT_PROFILE_NAME);
+    assert!(collection.profiles.iter().all(|p| !p.name.is_empty()));
+    assert_eq!(
+        collection.find_profile("cs2").expect("cs2").dsp.intensity,
+        60
+    );
+    assert_eq!(collection.selected_profile, "cs2");
 }

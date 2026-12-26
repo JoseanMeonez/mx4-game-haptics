@@ -24,6 +24,22 @@ impl PipeWireStreamSpec {
             },
         }
     }
+
+    #[must_use]
+    pub fn sanitized_target_object(&self) -> Option<&str> {
+        let target = self.target_object.as_deref()?.trim();
+        if target.is_empty() || target.contains('\0') {
+            None
+        } else {
+            Some(target)
+        }
+    }
+}
+
+/// Returns whether a PipeWire stream session should be torn down and rebuilt.
+#[must_use]
+pub fn should_restart_stream(was_streaming: bool, is_error: bool, is_unconnected: bool) -> bool {
+    is_error || (was_streaming && is_unconnected)
 }
 
 /// Decodes a bounded PipeWire F32LE buffer slice and pushes mono frames without allocating.

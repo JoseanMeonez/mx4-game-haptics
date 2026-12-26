@@ -3,6 +3,9 @@ use crate::ports::{ActiveAppDetector, AudioTarget, HapticError};
 
 pub const DEFAULT_PROFILE_NAME: &str = "default";
 
+static FALLBACK_DEFAULT: std::sync::LazyLock<HapticProfile> =
+    std::sync::LazyLock::new(HapticProfile::default);
+
 impl Default for HapticProfile {
     fn default() -> Self {
         Self {
@@ -45,15 +48,35 @@ pub fn executable_matches(pattern: &str, foreground: &str) -> bool {
 impl ProfileCollection {
     /// Ensures a `"default"` profile exists, clamps DSP parameters, and fixes dangling selection.
     pub fn ensure_default(&mut self) {
-        if !self.profiles.iter().any(|p| p.name == DEFAULT_PROFILE_NAME) {
+        self.normalize_profiles();
+        if self.find_profile(DEFAULT_PROFILE_NAME).is_none() {
             self.profiles.insert(0, HapticProfile::default());
         }
         for profile in &mut self.profiles {
             profile.dsp = profile.dsp.clamped();
         }
-        if self.find_profile(&self.selected_profile).is_none() {
+        let selected = self.selected_profile.trim().to_owned();
+        if self.find_profile(&selected).is_some() {
+            self.selected_profile = selected;
+        } else {
             self.selected_profile = DEFAULT_PROFILE_NAME.to_owned();
         }
+    }
+
+    fn normalize_profiles(&mut self) {
+        let mut normalized: Vec<HapticProfile> = Vec::with_capacity(self.profiles.len());
+        for mut profile in self.profiles.drain(..) {
+            let name = profile.name.trim().to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            if normalized.iter().any(|existing| existing.name == name) {
+                continue;
+            }
+            profile.name = name;
+            normalized.push(profile);
+        }
+        self.profiles = normalized;
     }
 
     #[must_use]
@@ -137,7 +160,8 @@ impl ProfileCollection {
     fn fallback_profile(&self) -> &HapticProfile {
         self.find_profile(&self.selected_profile)
             .or_else(|| self.find_profile(DEFAULT_PROFILE_NAME))
-            .unwrap_or(&self.profiles[0])
+            .or_else(|| self.profiles.first())
+            .unwrap_or(&FALLBACK_DEFAULT)
     }
 }
 

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use haptics_core::config::{DspParams, HapticProfile, ProfileCollection, ProfileMode};
 use haptics_core::ports::{AudioTarget, HapticError};
@@ -77,19 +77,26 @@ impl Default for ProfilesFileDto {
 pub fn parse_profiles_toml(raw: &str) -> Result<ProfileCollection, HapticError> {
     let dto: ProfilesFileDto =
         toml::from_str(raw).map_err(|err| HapticError::Storage(err.to_string()))?;
+    let mut seen = BTreeSet::new();
     let mut profiles = Vec::with_capacity(dto.profiles.len());
     for (name, entry) in dto.profiles {
-        if name.trim().is_empty() {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
             return Err(HapticError::Storage(
                 "profile key must not be empty".to_owned(),
             ));
         }
-        profiles.push(entry_to_domain(name, entry));
+        if !seen.insert(trimmed.to_owned()) {
+            return Err(HapticError::Storage(format!(
+                "duplicate profile key: {trimmed}"
+            )));
+        }
+        profiles.push(entry_to_domain(trimmed.to_owned(), entry));
     }
     let mut collection = ProfileCollection {
         active_mode: mode_to_domain(dto.active_mode),
         selected_profile: dto.selected_profile,
-        audio_target: target_to_domain(dto.audio_target),
+        audio_target: target_to_domain(dto.audio_target)?,
         profiles,
     };
     collection.ensure_default();
@@ -97,20 +104,39 @@ pub fn parse_profiles_toml(raw: &str) -> Result<ProfileCollection, HapticError> 
 }
 
 pub fn serialize_profiles_toml(collection: &ProfileCollection) -> Result<String, HapticError> {
+    validate_profile_names(&collection.profiles)?;
     let mut normalized = collection.clone();
     normalized.ensure_default();
     let mut profiles = BTreeMap::new();
     for profile in normalized.profiles {
-        let name = profile.name.clone();
+        let name = profile.name.trim().to_owned();
         profiles.insert(name, domain_to_entry(profile));
     }
     let dto = ProfilesFileDto {
         active_mode: domain_to_mode(normalized.active_mode),
         selected_profile: normalized.selected_profile,
-        audio_target: domain_to_target(normalized.audio_target),
+        audio_target: domain_to_target(normalized.audio_target)?,
         profiles,
     };
     toml::to_string_pretty(&dto).map_err(|err| HapticError::Storage(err.to_string()))
+}
+
+fn validate_profile_names(profiles: &[HapticProfile]) -> Result<(), HapticError> {
+    let mut seen = BTreeSet::new();
+    for profile in profiles {
+        let name = profile.name.trim();
+        if name.is_empty() {
+            return Err(HapticError::Storage(
+                "profile name must not be empty".to_owned(),
+            ));
+        }
+        if !seen.insert(name) {
+            return Err(HapticError::Storage(format!(
+                "duplicate profile name: {name}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn entry_to_domain(name: String, e: ProfileEntryDto) -> HapticProfile {
@@ -160,16 +186,30 @@ fn domain_to_mode(mode: ProfileMode) -> ProfileModeDto {
     }
 }
 
-fn target_to_domain(target: AudioTargetDto) -> AudioTarget {
+fn target_to_domain(target: AudioTargetDto) -> Result<AudioTarget, HapticError> {
     match target {
-        AudioTargetDto::System => AudioTarget::SystemOutput,
-        AudioTargetDto::Process { executable } => AudioTarget::Process { executable },
+        AudioTargetDto::System => Ok(AudioTarget::SystemOutput),
+        AudioTargetDto::Process { executable } => Ok(AudioTarget::Process {
+            executable: trim_process_target(&executable)?,
+        }),
     }
 }
 
-fn domain_to_target(target: AudioTarget) -> AudioTargetDto {
+fn domain_to_target(target: AudioTarget) -> Result<AudioTargetDto, HapticError> {
     match target {
-        AudioTarget::SystemOutput => AudioTargetDto::System,
-        AudioTarget::Process { executable } => AudioTargetDto::Process { executable },
+        AudioTarget::SystemOutput => Ok(AudioTargetDto::System),
+        AudioTarget::Process { executable } => Ok(AudioTargetDto::Process {
+            executable: trim_process_target(&executable)?,
+        }),
     }
+}
+
+fn trim_process_target(executable: &str) -> Result<String, HapticError> {
+    let trimmed = executable.trim();
+    if trimmed.is_empty() {
+        return Err(HapticError::Storage(
+            "process target executable must not be empty".to_owned(),
+        ));
+    }
+    Ok(trimmed.to_owned())
 }

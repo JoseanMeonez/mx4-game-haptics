@@ -4,7 +4,7 @@ use haptics_core::ports::ActiveAppDetector;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
 
-use crate::profiles::proc_name::{executable_from_path_str, executable_from_proc_comm};
+use crate::profiles::proc_name::{executable_from_proc_comm, executable_from_proc_exe};
 
 x11rb::atom_manager! {
     EwmhAtoms: EwmhAtomsCookie {
@@ -55,7 +55,10 @@ fn active_x11_pid() -> Option<u32> {
 fn proc_executable(pid: u32) -> Option<String> {
     let exe_name = fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
-        .and_then(|path| executable_from_path_str(path.to_str()?));
+        .and_then(|path| {
+            path.file_name()
+                .and_then(|name| executable_from_proc_exe(&name.to_string_lossy()))
+        });
     exe_name.or_else(|| {
         let comm = fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
         executable_from_proc_comm(&comm)

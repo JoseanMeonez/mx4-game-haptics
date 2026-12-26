@@ -17,7 +17,9 @@ pub struct Win32ActiveAppDetector;
 impl ActiveAppDetector for Win32ActiveAppDetector {
     fn foreground_executable(&self) -> Option<String> {
         let pid = foreground_pid()?;
-        query_image_name(pid).or_else(|| find_executable_by_pid(pid))
+        query_image_name(pid).or_else(|| {
+            find_executable_by_pid(pid).and_then(|name| executable_from_path_str(&name))
+        })
     }
 }
 

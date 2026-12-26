@@ -42,7 +42,7 @@ pub fn list_running_executables() -> Vec<String> {
         None::<()>
     });
     names.sort_by_key(|n| n.to_lowercase());
-    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
     names
 }
 
