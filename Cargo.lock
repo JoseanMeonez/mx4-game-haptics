@@ -1872,6 +1872,9 @@ dependencies = [
 name = "mx4-desktop"
 version = "0.1.0"
 dependencies = [
+ "haptics-core",
+ "haptics-hal",
+ "serde",
  "tauri",
  "tauri-build",
 ]
