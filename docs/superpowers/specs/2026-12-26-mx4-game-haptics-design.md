@@ -32,6 +32,9 @@ The project is structured as a **Cargo workspace** paired with a **Tauri v2** de
 
 ```text
 my-game-haptics/
+├── .editorconfig
+├── rustfmt.toml
+├── clippy.toml
 ├── Cargo.toml
 ├── crates/
 │   ├── haptics-core/          # Pure domain (0 OS/UI dependencies)
@@ -242,7 +245,39 @@ heavy_waveform_id = 1
   - Install the Visual Studio C++ workload component (`Microsoft.VisualStudio.Component.VC.Tools.x86.x64` + Windows SDK).
 
 ### 8.2 Phased Delivery Scope
-1. **Phase 1 — Workspace & `haptics-core` (TDD):** Scaffold Cargo workspace, implement ports, `AtomicConfig`, Biquad + onset DSP, HID++ 2.0 `0x19b0` codec, and SPSC engine loop with full unit test coverage.
+1. **Phase 1 — Workspace & `haptics-core` (TDD):** Scaffold Cargo workspace along with root `.editorconfig`, `rustfmt.toml`, `clippy.toml`, and `[workspace.lints.clippy]`; implement ports, `AtomicConfig`, Biquad + onset DSP, HID++ 2.0 `0x19b0` codec, and SPSC engine loop with full unit test coverage.
 2. **Phase 2 — `haptics-hal` Mocks, Windows Backends & `haptics-cli`:** Add `MockHapticSink`/`SyntheticAudioSource`, integration latency benchmark, `HidppMx4Sink` (`hidapi`), Windows WASAPI loopback (+ per-process loopback), and `haptics-cli` (`probe`, `play`, `bench`) for early hardware validation.
 3. **Phase 3 — Linux/macOS HAL & Profiles:** Add PipeWire (Linux) and CoreAudio Process Tap (macOS 14.2+) capture adapters, TOML `ProfileStore`, and ~1 Hz `ActiveAppDetector`.
 4. **Phase 4 — `apps/desktop` (Tauri v2 Tray + UI):** Implement System Tray lifecycle, on-demand WebView window creation/destruction, IPC command handlers, diagnostics/test pulse view, live DSP sliders, audio source selector, and profile manager.
+
+### 8.3 Execution & Orchestration Strategy
+- Implementation tasks will be coordinated via **Orca `/orchestration`** using `orca orchestration worker-start --environment local --worktree current`.
+- Bounded implementation tasks will be delegated to **`--agent opencode --model opencode-go/deepseek-v4.1-flash --effort max`** (verified locally on OpenCode v2.6.7).
+- The coordinator reviews each worker's diff against the architecture boundaries and complexity guardrails, and verifies tests and Clippy checks between tasks before advancing.
+
+---
+
+## 9. Code Quality, Complexity & Formatting Standards
+
+### 9.1 Editor & Formatting (`.editorconfig` + `rustfmt.toml`)
+- Root **`.editorconfig`**:
+  - Global defaults: `charset = utf-8`, `end_of_line = lf`, `insert_final_newline = true`, `trim_trailing_whitespace = true`.
+  - `*.rs` and `*.toml`: 4-space indentation.
+  - `*.ts`, `*.tsx`, `*.css`, `*.json`, `*.yml`, and `*.md`: 2-space indentation.
+- Root **`rustfmt.toml`** enforces consistent formatting across Windows, Linux, and macOS (line-ending normalization and canonical Rust style).
+
+### 9.2 Automated Complexity Guardrails (`clippy.toml` + `[workspace.lints.clippy]`)
+- Root **`clippy.toml`**:
+  - `cognitive-complexity-threshold = 10`
+  - `too-many-lines-threshold = 40`
+- Root **`Cargo.toml` (`[workspace.lints.clippy]`)** enables `all`, `cognitive_complexity`, and `too_many_lines` so violations fail verification consistently.
+- Standard verification gate: `cargo clippy --workspace --all-targets -- -D warnings`.
+
+### 9.3 Algorithmic Complexity Invariant (Hot Path)
+- **DSP pipeline:** Strictly **O(1) per sample** (O(N) linear per fixed 128–256 sample block) with zero heap allocations and zero locks.
+- **HID++ pulse dispatch:** Strictly **O(1) per pulse** with zero synchronous blocking waits on the worker thread.
+
+### 9.4 Module & File Sizing Guideline
+- Target **~80–120 lines per production source file**, keeping a single clear responsibility per module.
+- Place unit and integration tests in dedicated test files (`tests/` or sibling `*_tests.rs` modules) so production files stay focused and easy to read.
+- Do **not** artificially split a cohesive unit or remove whitespace/clarity solely to hit an arbitrary line count.
