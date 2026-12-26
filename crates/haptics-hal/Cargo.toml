@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 haptics-core = { path = "../haptics-core" }
+directories = "6"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "2.6", features = ["windows-native"] }

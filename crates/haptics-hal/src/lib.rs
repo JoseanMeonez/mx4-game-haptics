@@ -4,3 +4,4 @@ pub mod audio;
 pub mod clock;
 pub mod hid;
 pub mod mock;
+pub mod profiles;
