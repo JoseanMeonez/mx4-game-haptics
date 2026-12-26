@@ -27,6 +27,20 @@ fn bench_prints_block_count_and_exits_success() {
 }
 
 #[test]
+fn bench_emits_pulses_across_multiple_bursts() {
+    let output = cli()
+        .args(["bench", "--blocks", "200"])
+        .output()
+        .expect("run haptics-cli bench");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Bench: 200 blocks, 10 pulses,"),
+        "stdout was: {stdout}"
+    );
+}
+
+#[test]
 fn unknown_command_prints_error_to_stderr_and_exits_nonzero() {
     let output = cli()
         .arg("frobnicate")

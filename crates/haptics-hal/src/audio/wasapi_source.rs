@@ -145,9 +145,15 @@ fn capture_session(
         if event.wait_for_event(EVENT_WAIT_TIMEOUT_MS).is_err() {
             continue;
         }
-        let (frames, _) = capture.read_from_device(&mut raw).map_err(map_wasapi)?;
-        let valid_bytes = frames as usize * frame_bytes;
-        let count = decode_f32_le_into(&raw[..valid_bytes], &mut decoded);
+        let (frames, info) = capture.read_from_device(&mut raw).map_err(map_wasapi)?;
+        let count = if info.flags.silent {
+            let count = (frames as usize * CAPTURE_CHANNELS).min(decoded.len());
+            decoded[..count].fill(0.0);
+            count
+        } else {
+            let valid_bytes = frames as usize * frame_bytes;
+            decode_f32_le_into(&raw[..valid_bytes], &mut decoded)
+        };
         let _ = producer.push_interleaved(&decoded[..count], CAPTURE_CHANNELS);
     }
     let _ = client.stop_stream();

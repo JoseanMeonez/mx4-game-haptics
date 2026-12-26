@@ -6,7 +6,7 @@ use haptics_core::hidpp::codec::{
 use haptics_core::hidpp::{
     HapticCapabilities, HapticConfig, HapticStatus, HidppError, LongReport, DEFAULT_SW_ID,
     ERROR_FEATURE_SLOT, FEATURE_HAPTIC_FEEDBACK, FN_GET_CAPABILITIES, FN_GET_CONFIGURATION,
-    FN_GET_HAPTIC_STATUS,
+    FN_GET_HAPTIC_STATUS, REPORT_ID_LONG,
 };
 use haptics_core::ports::{HapticError, TransportKind};
 
@@ -16,6 +16,7 @@ pub const BOLT_DEVICE_INDICES: &[u8] = &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06];
 const PROBE_TIMEOUT_MS: i32 = 150;
 const MAX_SKIPPED_FRAMES: usize = 16;
 const BACKOFF_STEPS_MS: [u64; 3] = [1_000, 2_000, 5_000];
+const REPORT_ID_SHORT: u8 = 0x10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mx4Session {
@@ -67,7 +68,11 @@ fn try_probe_slot<T: HidTransport>(
     dev_idx: u8,
 ) -> Result<Option<Mx4Session>, HapticError> {
     let req = encode_get_feature(dev_idx, FEATURE_HAPTIC_FEEDBACK, DEFAULT_SW_ID);
-    let resp = transact(transport, &req, dev_idx, 0x00, 0x00)?;
+    let resp = match transact(transport, &req, dev_idx, 0x00, 0x00) {
+        Ok(resp) => resp,
+        Err(HapticError::Disconnected) => return Ok(None),
+        Err(err) => return Err(err),
+    };
     let feat_idx = match decode_get_feature(&resp, FEATURE_HAPTIC_FEEDBACK) {
         Ok(idx) => idx,
         Err(HidppError::FeatureUnsupported(_) | HidppError::DeviceError(_)) => return Ok(None),
@@ -122,7 +127,9 @@ fn matches_response(resp: &LongReport, dev_idx: u8, feat_idx: u8, fn_sw: u8) -> 
         return false;
     }
     let is_error = resp[2] == ERROR_FEATURE_SLOT && resp[3] == feat_idx && resp[4] == fn_sw;
-    is_error || (resp[2] == feat_idx && resp[3] == fn_sw)
+    let is_long_reply = resp[0] == REPORT_ID_LONG && resp[2] == feat_idx && resp[3] == fn_sw;
+    let valid_error_id = resp[0] == REPORT_ID_LONG || resp[0] == REPORT_ID_SHORT;
+    is_long_reply || (valid_error_id && is_error)
 }
 
 fn map_hidpp_err(err: HidppError) -> HapticError {

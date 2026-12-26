@@ -61,9 +61,14 @@ impl HidTransport for HidapiTransport {
             .device
             .write(report)
             .map_err(|err| HapticError::DeviceIo(err.to_string()))?;
+        // hidapi 2.6.7 windows-native returns Ok(0) when WriteFile completes
+        // synchronously; real write failures surface as Err.
+        #[cfg(not(windows))]
         if written == 0 {
             return Err(HapticError::Disconnected);
         }
+        #[cfg(windows)]
+        let _ = written;
         Ok(())
     }
 

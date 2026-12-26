@@ -13,6 +13,7 @@ struct FakeTransport {
     written: Vec<[u8; LONG_REPORT_LEN]>,
     rx_queue: VecDeque<[u8; LONG_REPORT_LEN]>,
     fail_writes: bool,
+    silent_devices: Vec<u8>,
 }
 
 impl FakeTransport {
@@ -22,6 +23,7 @@ impl FakeTransport {
             written: Vec::new(),
             rx_queue: rx_items.into(),
             fail_writes: false,
+            silent_devices: Vec::new(),
         }
     }
 }
@@ -39,6 +41,10 @@ impl HidTransport for FakeTransport {
         &mut self,
         _timeout_ms: i32,
     ) -> Result<Option<[u8; LONG_REPORT_LEN]>, HapticError> {
+        let last_dev = self.written.last().map(|report| report[1]);
+        if last_dev.is_some_and(|dev| self.silent_devices.contains(&dev)) {
+            return Ok(None);
+        }
         Ok(self.rx_queue.pop_front())
     }
 
@@ -128,6 +134,7 @@ fn play_and_write_error_transition_sink_cleanly_without_panic() {
             written: Vec::new(),
             rx_queue: VecDeque::new(),
             fail_writes: true,
+            silent_devices: Vec::new(),
         },
         session,
     );
@@ -150,6 +157,61 @@ fn backoff_schedule_steps_1s_2s_5s_and_resets() {
     assert_eq!(backoff.next_delay_ms(), 5_000);
     backoff.reset();
     assert_eq!(backoff.next_delay_ms(), 1_000);
+}
+
+#[test]
+fn bolt_probe_skips_sleeping_slot_timeout_and_finds_next_slot() {
+    let slot2_found = frame(0x02, 0x00, DEFAULT_SW_ID, &[0x0b]);
+    let caps = frame(
+        0x02,
+        0x0b,
+        DEFAULT_SW_ID,
+        &[0x00, 0x01, 0x00, 0x3c, 0x08, 0x00, 0x7f, 0xff],
+    );
+    let cfg = frame(0x02, 0x0b, 0x10 | DEFAULT_SW_ID, &[0x82, 0x20]);
+    let status = frame(0x02, 0x0b, 0x30 | DEFAULT_SW_ID, &[0x00]);
+
+    let mut transport = FakeTransport::new(
+        TransportKind::LogiBolt,
+        vec![slot2_found, caps, cfg, status],
+    );
+    transport.silent_devices = vec![0x01];
+    let (_sink, session) =
+        probe_mx4(transport).expect("slot timeout must not abort discovery of later slots");
+    assert_eq!(session.device_index, 0x02);
+    assert_eq!(session.feature_index, 0x0b);
+}
+
+#[test]
+fn short_0x10_non_error_frame_is_ignored_for_long_reply() {
+    let mut stray_short = frame(0x01, 0x00, DEFAULT_SW_ID, &[0xfe]);
+    stray_short[0] = 0x10;
+    let slot1_unsupported = frame(0x01, 0x00, DEFAULT_SW_ID, &[0x00]);
+    let slot2_found = frame(0x02, 0x00, DEFAULT_SW_ID, &[0x0b]);
+    let caps = frame(
+        0x02,
+        0x0b,
+        DEFAULT_SW_ID,
+        &[0x00, 0x01, 0x00, 0x3c, 0x08, 0x00, 0x7f, 0xff],
+    );
+    let cfg = frame(0x02, 0x0b, 0x10 | DEFAULT_SW_ID, &[0x82, 0x20]);
+    let status = frame(0x02, 0x0b, 0x30 | DEFAULT_SW_ID, &[0x00]);
+
+    let transport = FakeTransport::new(
+        TransportKind::LogiBolt,
+        vec![
+            stray_short,
+            slot1_unsupported,
+            slot2_found,
+            caps,
+            cfg,
+            status,
+        ],
+    );
+    let (_sink, session) =
+        probe_mx4(transport).expect("short 0x10 non-error frame must be skipped");
+    assert_eq!(session.device_index, 0x02);
+    assert_eq!(session.feature_index, 0x0b);
 }
 
 #[test]
