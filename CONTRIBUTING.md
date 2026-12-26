@@ -42,3 +42,11 @@ CI runs the same matrix on `windows-latest` and `ubuntu-latest`.
 - Keep each PR scoped to one behavior or refactor; call out user-visible changes in the description.
 - Describe how you tested on real hardware (OS, connection type, `haptics-cli probe` output) when applicable.
 - Do not include generated build output (`target/`, `apps/desktop/dist/`, `node_modules/`).
+
+## Releasing
+
+1. Bump the version in `Cargo.toml` (`[workspace.package]`), `apps/desktop/src-tauri/tauri.conf.json`, and `apps/desktop/package.json`; refresh `Cargo.lock` with `cargo check --workspace`.
+2. Move the `[Unreleased]` entries in `CHANGELOG.md` under a new `## [X.Y.Z] - YYYY-MM-DD` heading and update the links.
+3. Run the full required checks above.
+4. Commit the release prep, then tag and push: `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
+5. The **Release** workflow builds the Windows, Linux, and macOS bundles plus `haptics-cli` archives, attaches `SHA256SUMS.txt`, and creates a **draft** GitHub Release. Review the draft and publish it manually.

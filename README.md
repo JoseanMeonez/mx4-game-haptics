@@ -101,6 +101,18 @@ Profiles and the active audio target are stored in the OS configuration director
 
 `listen --auto-profile` and the desktop app switch profiles by matching the foreground executable (polled at ~1 Hz). Manage profiles with `cargo run -p haptics-cli -- profiles` or the desktop UI.
 
+## Releases & Downloads
+
+Prebuilt artifacts are attached to [GitHub Releases](https://github.com/JoseanMeonez/mx4-game-haptics/releases):
+
+- **Windows**: `.msi` installer and NSIS `-setup.exe`
+- **Linux**: `.deb` package and `.AppImage`
+- **macOS**: `.dmg` (unsigned build; allow it via right-click **Open** or System Settings if Gatekeeper blocks it)
+- **`haptics-cli`**: per-OS/architecture `.zip` (Windows) or `.tar.gz` (Linux/macOS)
+- **`SHA256SUMS.txt`**: checksums for every release asset
+
+Pushing a `vX.Y.Z` tag (or manually running the **Release** workflow) builds all bundles, generates checksums, and opens a **draft** GitHub Release for maintainer review before publication.
+
 ## Default DSP Tuning
 
 | Parameter | Default | Range |
