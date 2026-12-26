@@ -1,22 +1,16 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-#[cfg(windows)]
-use std::time::Duration;
 use std::time::Instant;
 
 use haptics_core::config::{AtomicConfig, DspParams};
 use haptics_core::engine::{audio_ring, HapticsWorker, BLOCK_SIZE};
-#[cfg(windows)]
-use haptics_core::ports::{AudioSource, AudioTarget, ConnectionState};
-use haptics_core::ports::{Clock, HapticError, HapticSink, TransportKind};
-#[cfg(windows)]
-use haptics_hal::audio::WasapiLoopbackSource;
-#[cfg(windows)]
-use haptics_hal::clock::MonotonicClock;
+use haptics_core::ports::{
+    ActiveAppDetector, Clock, HapticError, HapticSink, ProfileStore, TransportKind,
+};
 use haptics_hal::hid::open_mx4_sink;
-#[cfg(windows)]
-use haptics_hal::hid::{BackoffSchedule, HidapiTransport, HidppMx4Sink};
 use haptics_hal::mock::{MockHapticSink, SyntheticAudioSource};
+use haptics_hal::profiles::{PlatformActiveAppDetector, TomlProfileStore};
 
 const BENCH_STEP_MS: u64 = 5;
 
@@ -25,30 +19,6 @@ struct StepClock(AtomicU64);
 impl Clock for StepClock {
     fn now_ms(&self) -> u64 {
         self.0.fetch_add(BENCH_STEP_MS, Ordering::Relaxed)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct ListenOptions {
-    pub process: Option<String>,
-    pub lowpass_hz: f32,
-    pub threshold: f32,
-    pub cooldown_ms: u32,
-    pub intensity: u8,
-    pub duration_secs: Option<u64>,
-}
-
-impl Default for ListenOptions {
-    fn default() -> Self {
-        let d = DspParams::default();
-        Self {
-            process: None,
-            lowpass_hz: d.lowpass_hz,
-            threshold: d.threshold,
-            cooldown_ms: d.cooldown_ms,
-            intensity: d.intensity,
-            duration_secs: None,
-        }
     }
 }
 
@@ -126,104 +96,35 @@ pub fn run_bench(blocks: usize) -> Result<(), HapticError> {
     Ok(())
 }
 
-#[cfg(windows)]
-pub fn run_listen(opts: ListenOptions) -> Result<(), HapticError> {
-    let (mut sink, session) = open_mx4_sink()?;
-    sink.set_device_config(true, opts.intensity)?;
-    let config = Arc::new(AtomicConfig::new(listen_params(&opts)));
-    let (producer, consumer) = audio_ring(48_000);
-    let mut source = WasapiLoopbackSource::new(producer);
-    let target = listen_target(&opts);
-    source.start(&target)?;
-    println!(
-        "Listening on {:?} -> MX Master 4 {:?} (slot 0x{:02x}). Press Ctrl+C to stop.",
-        target, session.transport_kind, session.feature_index
-    );
-
-    let mut worker = HapticsWorker::new(consumer, sink, config, MonotonicClock::new(), 48_000.0, 8);
-    let deadline = opts
-        .duration_secs
-        .map(|s| Instant::now() + Duration::from_secs(s));
-    let mut backoff = BackoffSchedule::new();
-    while deadline.is_none_or(|d| Instant::now() < d) {
-        if worker.sink().connection_state() == ConnectionState::Disconnected {
-            if !reconnect_sink(&mut worker, &mut backoff, opts.intensity, deadline) {
-                break;
-            }
-        } else {
-            report_next_pulse(&mut worker);
-        }
+pub fn run_profiles(path: Option<PathBuf>) -> Result<(), HapticError> {
+    let store = match path {
+        Some(custom) => TomlProfileStore::new(custom),
+        None => TomlProfileStore::with_default_path()?,
+    };
+    let collection = store.load()?;
+    println!("Path:     {}", store.path().display());
+    println!("Mode:     {:?}", collection.active_mode);
+    println!("Selected: {}", collection.selected_profile);
+    println!("Target:   {:?}", collection.audio_target);
+    for profile in collection.profiles {
+        println!(
+            "  [{}] lp={}Hz th={} cd={}ms int={} light={} heavy={} match={:?}",
+            profile.name,
+            profile.dsp.lowpass_hz,
+            profile.dsp.threshold,
+            profile.dsp.cooldown_ms,
+            profile.dsp.intensity,
+            profile.dsp.light_waveform_id,
+            profile.dsp.heavy_waveform_id,
+            profile.match_executables
+        );
     }
-    source.stop();
     Ok(())
 }
 
-#[cfg(windows)]
-type LiveWorker = HapticsWorker<HidppMx4Sink<HidapiTransport>, MonotonicClock>;
-
-#[cfg(windows)]
-fn report_next_pulse(worker: &mut LiveWorker) {
-    if let Some(ev) = worker.poll_once() {
-        println!(
-            "Pulse: {:?} waveform=0x{:02x} strength={:.3}",
-            ev.level, ev.waveform_id, ev.strength
-        );
-    } else {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
-#[cfg(windows)]
-fn reconnect_sink(
-    worker: &mut LiveWorker,
-    backoff: &mut BackoffSchedule,
-    intensity: u8,
-    deadline: Option<Instant>,
-) -> bool {
-    let delay = Duration::from_millis(backoff.next_delay_ms());
-    if let Some(deadline) = deadline {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining <= delay {
-            std::thread::sleep(remaining);
-            return false;
-        }
-    }
-    std::thread::sleep(delay);
-    let Ok((mut sink, _session)) = open_mx4_sink() else {
-        return true;
-    };
-    if sink.set_device_config(true, intensity).is_err() {
-        return true;
-    }
-    let _ = worker.replace_sink(sink);
-    backoff.reset();
-    true
-}
-
-#[cfg(windows)]
-fn listen_params(opts: &ListenOptions) -> DspParams {
-    DspParams {
-        lowpass_hz: opts.lowpass_hz,
-        threshold: opts.threshold,
-        cooldown_ms: opts.cooldown_ms,
-        intensity: opts.intensity,
-        ..DspParams::default()
-    }
-}
-
-#[cfg(windows)]
-fn listen_target(opts: &ListenOptions) -> AudioTarget {
-    match &opts.process {
-        Some(executable) => AudioTarget::Process {
-            executable: executable.clone(),
-        },
-        None => AudioTarget::SystemOutput,
-    }
-}
-
-#[cfg(not(windows))]
-pub fn run_listen(_opts: ListenOptions) -> Result<(), HapticError> {
-    Err(HapticError::AudioUnavailable(
-        "live audio capture is implemented for Windows WASAPI in Phase 2".to_owned(),
-    ))
+pub fn run_active_app() {
+    let exe = PlatformActiveAppDetector::default()
+        .foreground_executable()
+        .unwrap_or_else(|| "<none>".to_owned());
+    println!("Foreground: {exe}");
 }

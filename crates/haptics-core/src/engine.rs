@@ -127,6 +127,11 @@ impl<S: HapticSink, C: Clock> HapticsWorker<S, C> {
         &self.sink
     }
 
+    #[must_use]
+    pub fn sink_mut(&mut self) -> &mut S {
+        &mut self.sink
+    }
+
     /// Replaces the active sink and returns the previous one.
     pub fn replace_sink(&mut self, sink: S) -> S {
         std::mem::replace(&mut self.sink, sink)
