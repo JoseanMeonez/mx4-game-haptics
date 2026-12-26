@@ -2,5 +2,6 @@
 
 pub mod config;
 pub mod dsp;
+pub mod engine;
 pub mod hidpp;
 pub mod ports;
