@@ -474,7 +474,7 @@ fn push_silent_backlog(producer: &mut AudioProducer) {
     for _ in 0..10 {
         assert_eq!(producer.push_mono(&silence), 0);
     }
-    let burst: Vec<f32> = (0..BLOCK_SIZE)
+    let burst: Vec<f32> = (0..BLOCK_SIZE * 2)
         .map(|i| (TAU * 80.0 * i as f32 / 48_000.0).sin())
         .collect();
     assert_eq!(producer.push_mono(&burst), 0);

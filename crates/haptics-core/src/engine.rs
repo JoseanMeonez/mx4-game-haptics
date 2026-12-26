@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::thread::{self, Thread};
 
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
@@ -7,11 +8,12 @@ use crate::config::AtomicConfig;
 use crate::dsp::DspProcessor;
 use crate::ports::{Clock, HapticEvent, HapticSink};
 
-pub const BLOCK_SIZE: usize = 256;
+pub const BLOCK_SIZE: usize = 128;
 
 /// Lock-free producer handle used exclusively by the OS real-time audio callback.
 pub struct AudioProducer {
     inner: HeapProd<f32>,
+    waker: Arc<OnceLock<Thread>>,
 }
 
 impl AudioProducer {
@@ -29,6 +31,7 @@ impl AudioProducer {
                 dropped += 1;
             }
         }
+        self.notify_if_ready();
         dropped
     }
 
@@ -40,16 +43,31 @@ impl AudioProducer {
                 dropped += 1;
             }
         }
+        self.notify_if_ready();
         dropped
+    }
+
+    fn notify_if_ready(&self) {
+        if self.inner.occupied_len() >= BLOCK_SIZE {
+            if let Some(thread) = self.waker.get() {
+                thread.unpark();
+            }
+        }
     }
 }
 
 /// Lock-free consumer handle owned by the DSP worker thread.
 pub struct AudioConsumer {
     inner: HeapCons<f32>,
+    waker: Arc<OnceLock<Thread>>,
 }
 
 impl AudioConsumer {
+    /// Registers the calling thread to be woken via `Thread::unpark` when a full block is ready.
+    pub fn register_current_thread(&self) {
+        let _ = self.waker.set(thread::current());
+    }
+
     #[must_use]
     pub fn available(&self) -> usize {
         self.inner.occupied_len()
@@ -64,7 +82,14 @@ impl AudioConsumer {
 pub fn audio_ring(capacity_samples: usize) -> (AudioProducer, AudioConsumer) {
     let rb = HeapRb::<f32>::new(capacity_samples.max(1));
     let (prod, cons) = rb.split();
-    (AudioProducer { inner: prod }, AudioConsumer { inner: cons })
+    let waker = Arc::new(OnceLock::new());
+    (
+        AudioProducer {
+            inner: prod,
+            waker: Arc::clone(&waker),
+        },
+        AudioConsumer { inner: cons, waker },
+    )
 }
 
 /// Single-threaded DSP + HID++ dispatcher operating on fixed stack blocks.

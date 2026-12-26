@@ -75,7 +75,7 @@ pub fn run_bench(blocks: usize) -> Result<(), HapticError> {
     let mut buf = [0.0f32; BLOCK_SIZE];
     for idx in 0..count {
         if idx.is_multiple_of(20) {
-            src.fill_burst(&mut buf, 80.0, 0.9, idx * BLOCK_SIZE);
+            src.fill_burst(&mut buf, 80.0, 0.9, 0);
         } else {
             src.fill_silence(&mut buf);
         }

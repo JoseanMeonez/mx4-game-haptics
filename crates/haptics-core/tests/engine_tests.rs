@@ -132,12 +132,12 @@ fn has_full_block_reflects_ring_availability_across_burst_drain() {
     for _ in 0..10 {
         assert_eq!(producer.push_mono(&silence), 0);
     }
-    let burst: Vec<f32> = (0..BLOCK_SIZE)
+    let burst: Vec<f32> = (0..BLOCK_SIZE * 2)
         .map(|i| (TAU * 80.0 * i as f32 / 48_000.0).sin())
         .collect();
     assert_eq!(producer.push_mono(&burst), 0);
 
-    for step in 0..11u64 {
+    for step in 0..12u64 {
         assert!(worker.has_full_block(), "missing block at step {step}");
         worker.clock().0.store(step * 5, Ordering::Relaxed);
         let _ = worker.poll_once();
@@ -175,4 +175,30 @@ fn concurrent_producer_config_and_worker_run_without_deadlock() {
         producer_thread.join().expect("producer thread");
         config_thread.join().expect("config thread");
     });
+}
+
+#[test]
+fn producer_unparks_registered_consumer_thread_when_block_ready() {
+    let (mut producer, consumer) = audio_ring(BLOCK_SIZE * 4);
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        consumer.register_current_thread();
+        let _ = ready_tx.send(());
+        let start = Instant::now();
+        while consumer.available() < BLOCK_SIZE && start.elapsed().as_secs() < 2 {
+            std::thread::park_timeout(std::time::Duration::from_secs(2));
+        }
+        (consumer.available(), start.elapsed())
+    });
+    ready_rx.recv().expect("consumer registered");
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    let wake_start = Instant::now();
+    assert_eq!(producer.push_mono(&[0.5f32; BLOCK_SIZE]), 0);
+    let (available, _total) = handle.join().expect("consumer join");
+    assert_eq!(available, BLOCK_SIZE);
+    assert!(
+        wake_start.elapsed().as_millis() < 250,
+        "waker took {:?}",
+        wake_start.elapsed()
+    );
 }

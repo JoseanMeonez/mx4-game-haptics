@@ -54,7 +54,7 @@ fn moderate_burst_triggers_light_and_strong_burst_triggers_heavy() {
     let mut light_proc = DspProcessor::new(SAMPLE_RATE);
     let light_events = collect_events(&mut light_proc, &params, 8, |idx| {
         if idx < 720 {
-            0.45 * (TAU * 80.0 * idx as f32 / SAMPLE_RATE).sin()
+            0.22 * (TAU * 80.0 * idx as f32 / SAMPLE_RATE).sin()
         } else {
             0.0
         }
@@ -66,7 +66,7 @@ fn moderate_burst_triggers_light_and_strong_burst_triggers_heavy() {
     let mut heavy_proc = DspProcessor::new(SAMPLE_RATE);
     let heavy_events = collect_events(&mut heavy_proc, &params, 8, |idx| {
         if idx < 720 {
-            (TAU * 80.0 * idx as f32 / SAMPLE_RATE).sin()
+            0.50 * (TAU * 80.0 * idx as f32 / SAMPLE_RATE).sin()
         } else {
             0.0
         }
@@ -91,7 +91,7 @@ fn steady_bass_tone_does_not_retrigger_after_warmup() {
 fn cooldown_suppresses_rapid_burst_and_allows_later_burst() {
     let mut proc = DspProcessor::new(SAMPLE_RATE);
     let params = DspParams {
-        cooldown_ms: 24,
+        cooldown_ms: 30,
         ..DspParams::default()
     };
     let in_burst = |idx: usize, start_ms: usize, end_ms: usize| -> bool {
@@ -110,7 +110,7 @@ fn cooldown_suppresses_rapid_burst_and_allows_later_burst() {
         2,
         "expected first and third bursts only, got {events:?}"
     );
-    assert!(events[1].0 >= events[0].0 + 24);
+    assert!(events[1].0 >= events[0].0 + 30);
 }
 
 #[test]

@@ -4,17 +4,17 @@ use crate::ports::AudioTarget;
 
 pub const MIN_LOWPASS_HZ: f32 = 30.0;
 pub const MAX_LOWPASS_HZ: f32 = 160.0;
-pub const DEFAULT_LOWPASS_HZ: f32 = 120.0;
+pub const DEFAULT_LOWPASS_HZ: f32 = 100.0;
 pub const MIN_THRESHOLD: f32 = 0.001;
 pub const MAX_THRESHOLD: f32 = 1.0;
-pub const DEFAULT_THRESHOLD: f32 = 0.22;
+pub const DEFAULT_THRESHOLD: f32 = 0.05;
 pub const MIN_HEAVY_MULTIPLIER: f32 = 1.0;
 pub const MAX_HEAVY_MULTIPLIER: f32 = 10.0;
-pub const DEFAULT_HEAVY_MULTIPLIER: f32 = 1.8;
+pub const DEFAULT_HEAVY_MULTIPLIER: f32 = 1.75;
 pub const MIN_COOLDOWN_MS: u32 = 16;
 pub const MAX_COOLDOWN_MS: u32 = 500;
-pub const DEFAULT_COOLDOWN_MS: u32 = 24;
-pub const DEFAULT_INTENSITY: u8 = 75;
+pub const DEFAULT_COOLDOWN_MS: u32 = 40;
+pub const DEFAULT_INTENSITY: u8 = 80;
 pub const DEFAULT_LIGHT_WAVEFORM_ID: u8 = 4;
 pub const DEFAULT_HEAVY_WAVEFORM_ID: u8 = 1;
 

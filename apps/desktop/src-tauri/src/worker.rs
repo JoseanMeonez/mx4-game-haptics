@@ -16,7 +16,7 @@ const AUDIO_SAMPLE_RATE: f32 = 48_000.0;
 const AUDIO_RING_CAPACITY: usize = 48_000;
 const RX_DRAIN_CADENCE: u64 = 8;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
-const WORKER_IDLE_SLEEP: Duration = Duration::from_millis(1);
+const WORKER_IDLE_PARK: Duration = Duration::from_millis(20);
 const MAX_BLOCKS_PER_STEP: usize = 32;
 
 type ProcessLister = Box<dyn Fn() -> (bool, Vec<String>) + Send>;
@@ -112,6 +112,7 @@ impl HapticSink for DisconnectedSink {
 /// Single-owner background engine owning both the HID sink and OS audio capture source.
 pub struct EngineRuntime {
     tx: mpsc::Sender<WorkerCommand>,
+    worker_thread: thread::Thread,
     state: Arc<Mutex<RuntimeState>>,
     process_selection_supported: bool,
     cached_processes: Arc<Mutex<Vec<String>>>,
@@ -143,8 +144,10 @@ impl EngineRuntime {
                 run_worker(ctx, initial_target);
             })
             .map_err(|err| HapticError::DeviceIo(err.to_string()))?;
+        let worker_thread = handle.thread().clone();
         Ok(Self {
             tx,
+            worker_thread,
             state,
             process_selection_supported,
             cached_processes: Arc::new(Mutex::new(processes)),
@@ -196,13 +199,18 @@ impl EngineRuntime {
         self.tx
             .send(WorkerCommand::TestWaveform { waveform_id, reply })
             .map_err(|_| "engine worker stopped".to_owned())?;
+        self.worker_thread.unpark();
         wait_reply(response, "timed out waiting for haptic pulse")
     }
 
     pub fn sync_hardware_config(&self, enabled: bool, intensity: u8) {
-        let _ = self
+        if self
             .tx
-            .send(WorkerCommand::SyncHardwareConfig { enabled, intensity });
+            .send(WorkerCommand::SyncHardwareConfig { enabled, intensity })
+            .is_ok()
+        {
+            self.worker_thread.unpark();
+        }
     }
 
     pub fn switch_audio_target(&self, target: AudioTarget) -> Result<(), String> {
@@ -210,11 +218,13 @@ impl EngineRuntime {
         self.tx
             .send(WorkerCommand::SwitchAudioTarget { target, reply })
             .map_err(|_| "engine worker stopped".to_owned())?;
+        self.worker_thread.unpark();
         wait_reply(response, "timed out switching audio target")
     }
 
     pub fn shutdown(&self) {
         let _ = self.tx.send(WorkerCommand::Shutdown);
+        self.worker_thread.unpark();
         if let Ok(mut slot) = self.handle.lock() {
             if let Some(handle) = slot.take() {
                 let _ = handle.join();
@@ -269,6 +279,7 @@ impl WorkerLoop {
 
 fn run_worker(mut ctx: WorkerContext<'_>, initial_target: AudioTarget) {
     let (producer, consumer) = audio_ring(AUDIO_RING_CAPACITY);
+    consumer.register_current_thread();
     let mut audio = ctx.backend.create_audio_source(producer);
     let mut loop_state = WorkerLoop::new();
     start_audio(&ctx, audio.as_mut(), &initial_target, &mut loop_state);
@@ -327,7 +338,7 @@ fn step_worker(
         mark_disconnected(&ctx.state, &ctx.on_status);
     }
     if !worker.has_full_block() {
-        thread::sleep(WORKER_IDLE_SLEEP);
+        thread::park_timeout(WORKER_IDLE_PARK);
     }
     true
 }

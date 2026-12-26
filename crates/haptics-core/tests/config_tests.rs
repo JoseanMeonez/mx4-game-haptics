@@ -4,11 +4,11 @@ use haptics_core::config::{AtomicConfig, DspParams};
 fn default_params_match_spec_baseline() {
     let params = DspParams::default();
     assert!(params.enabled);
-    assert!((params.lowpass_hz - 120.0).abs() < f32::EPSILON);
-    assert!((params.threshold - 0.22).abs() < f32::EPSILON);
-    assert!((params.heavy_threshold_multiplier - 1.8).abs() < f32::EPSILON);
-    assert_eq!(params.cooldown_ms, 24);
-    assert_eq!(params.intensity, 75);
+    assert!((params.lowpass_hz - 100.0).abs() < f32::EPSILON);
+    assert!((params.threshold - 0.05).abs() < f32::EPSILON);
+    assert!((params.heavy_threshold_multiplier - 1.75).abs() < f32::EPSILON);
+    assert_eq!(params.cooldown_ms, 40);
+    assert_eq!(params.intensity, 80);
     assert_eq!(params.light_waveform_id, 4);
     assert_eq!(params.heavy_waveform_id, 1);
 }
@@ -58,9 +58,9 @@ fn clamped_bounds_guard_nan() {
         ..DspParams::default()
     }
     .clamped();
-    assert_eq!(nan_params.lowpass_hz, 120.0);
-    assert_eq!(nan_params.threshold, 0.22);
-    assert_eq!(nan_params.heavy_threshold_multiplier, 1.8);
+    assert_eq!(nan_params.lowpass_hz, 100.0);
+    assert_eq!(nan_params.threshold, 0.05);
+    assert_eq!(nan_params.heavy_threshold_multiplier, 1.75);
 }
 
 #[test]
