@@ -5,3 +5,4 @@ pub mod dsp;
 pub mod engine;
 pub mod hidpp;
 pub mod ports;
+pub mod profiles;
