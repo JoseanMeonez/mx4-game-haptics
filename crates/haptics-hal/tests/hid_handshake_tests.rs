@@ -14,6 +14,7 @@ struct FakeTransport {
     rx_queue: VecDeque<[u8; LONG_REPORT_LEN]>,
     fail_writes: bool,
     silent_devices: Vec<u8>,
+    rx_timeouts: usize,
 }
 
 impl FakeTransport {
@@ -24,6 +25,7 @@ impl FakeTransport {
             rx_queue: rx_items.into(),
             fail_writes: false,
             silent_devices: Vec::new(),
+            rx_timeouts: 0,
         }
     }
 }
@@ -43,6 +45,10 @@ impl HidTransport for FakeTransport {
     ) -> Result<Option<[u8; LONG_REPORT_LEN]>, HapticError> {
         let last_dev = self.written.last().map(|report| report[1]);
         if last_dev.is_some_and(|dev| self.silent_devices.contains(&dev)) {
+            return Ok(None);
+        }
+        if self.rx_timeouts > 0 {
+            self.rx_timeouts -= 1;
             return Ok(None);
         }
         Ok(self.rx_queue.pop_front())
@@ -135,6 +141,7 @@ fn play_and_write_error_transition_sink_cleanly_without_panic() {
             rx_queue: VecDeque::new(),
             fail_writes: true,
             silent_devices: Vec::new(),
+            rx_timeouts: 0,
         },
         session,
     );
@@ -225,4 +232,27 @@ fn discovery_filters_logitech_hidpp_usage_pages_and_classifies_transport() {
 
     assert_eq!(classify_transport(0xc548), TransportKind::LogiBolt);
     assert_eq!(classify_transport(0xb042), TransportKind::BluetoothLe);
+}
+
+#[test]
+fn ble_probe_retries_once_after_idle_wakeup_timeout() {
+    let found = frame(0xff, 0x00, DEFAULT_SW_ID, &[0x0b]);
+    let caps = frame(
+        0xff,
+        0x0b,
+        DEFAULT_SW_ID,
+        &[0x00, 0x01, 0x00, 0x3c, 0x08, 0x00, 0x7f, 0xff],
+    );
+    let cfg = frame(0xff, 0x0b, 0x10 | DEFAULT_SW_ID, &[0x01, 0x3c]);
+    let status = frame(0xff, 0x0b, 0x30 | DEFAULT_SW_ID, &[0x00]);
+
+    let mut transport =
+        FakeTransport::new(TransportKind::BluetoothLe, vec![found, caps, cfg, status]);
+    transport.rx_timeouts = 1;
+
+    let (sink, session) =
+        probe_mx4(transport).expect("BLE probe must retry once after idle wake-up timeout");
+    assert_eq!(session.device_index, 0xff);
+    assert_eq!(session.feature_index, 0x0b);
+    assert_eq!(sink.transport().written.len(), 5);
 }

@@ -13,7 +13,8 @@ use haptics_core::ports::{HapticError, TransportKind};
 use crate::hid::{HidTransport, HidppMx4Sink};
 
 pub const BOLT_DEVICE_INDICES: &[u8] = &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06];
-const PROBE_TIMEOUT_MS: i32 = 150;
+const BOLT_PROBE_TIMEOUT_MS: i32 = 200;
+const BLE_PROBE_TIMEOUT_MS: i32 = 500;
 const MAX_SKIPPED_FRAMES: usize = 16;
 const BACKOFF_STEPS_MS: [u64; 3] = [1_000, 2_000, 5_000];
 const REPORT_ID_SHORT: u8 = 0x10;
@@ -107,19 +108,54 @@ fn transact<T: HidTransport>(
     feat_idx: u8,
     fn_id: u8,
 ) -> Result<LongReport, HapticError> {
-    transport.write_report(req)?;
+    let kind = transport.transport_kind();
+    let timeout_ms = probe_timeout_ms(kind);
+    let attempts = max_transact_attempts(kind);
     let expected_fn_sw = (fn_id << 4) | (DEFAULT_SW_ID & 0x0f);
+
+    for _ in 0..attempts {
+        transport.write_report(req)?;
+        if let Some(resp) =
+            read_matching_response(transport, timeout_ms, dev_idx, feat_idx, expected_fn_sw)?
+        {
+            return Ok(resp);
+        }
+    }
+    Err(HapticError::Disconnected)
+}
+
+fn read_matching_response<T: HidTransport>(
+    transport: &mut T,
+    timeout_ms: i32,
+    dev_idx: u8,
+    feat_idx: u8,
+    expected_fn_sw: u8,
+) -> Result<Option<LongReport>, HapticError> {
     for _ in 0..MAX_SKIPPED_FRAMES {
-        let Some(resp) = transport.read_report(PROBE_TIMEOUT_MS)? else {
-            return Err(HapticError::Disconnected);
+        let Some(resp) = transport.read_report(timeout_ms)? else {
+            return Ok(None);
         };
         if matches_response(&resp, dev_idx, feat_idx, expected_fn_sw) {
-            return Ok(resp);
+            return Ok(Some(resp));
         }
     }
     Err(HapticError::DeviceIo(
         "no matching HID++ response".to_owned(),
     ))
+}
+
+fn probe_timeout_ms(kind: TransportKind) -> i32 {
+    match kind {
+        TransportKind::LogiBolt => BOLT_PROBE_TIMEOUT_MS,
+        TransportKind::BluetoothLe => BLE_PROBE_TIMEOUT_MS,
+    }
+}
+
+fn max_transact_attempts(kind: TransportKind) -> usize {
+    match kind {
+        TransportKind::LogiBolt => 1,
+        TransportKind::BluetoothLe => 2,
+    }
 }
 
 fn matches_response(resp: &LongReport, dev_idx: u8, feat_idx: u8, fn_sw: u8) -> bool {
