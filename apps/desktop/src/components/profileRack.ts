@@ -1,16 +1,24 @@
-import { formatExecutableList, parseExecutableList, validateProfileDraft } from "../state";
+import {
+  formatExecutableList,
+  parseExecutableList,
+  validateProfileDraft,
+  type ProfileDraft,
+} from "../state";
 import type { LiveParamsDto, ProfileDto, ProfileModeDto, ProfilesSnapshotDto } from "../types";
 
 export interface ProfileRackCallbacks {
   onModeChange: (mode: ProfileModeDto, selected: string | null) => void;
   onSaveProfile: (profile: ProfileDto) => void;
   onDeleteProfile: (name: string) => void;
+  onDraftChange: (draft: ProfileDraft) => void;
+  onNewDraft: () => void;
+  getLiveParams: () => LiveParamsDto;
 }
 
 export function renderProfileRack(
   container: HTMLElement,
   snapshot: ProfilesSnapshotDto,
-  liveParams: LiveParamsDto,
+  draft: ProfileDraft,
   callbacks: ProfileRackCallbacks,
 ): void {
   container.className = "module";
@@ -32,17 +40,37 @@ export function renderProfileRack(
   }
   container.appendChild(modeRow);
 
-  const selected =
-    snapshot.profiles.find((profile) => profile.name === snapshot.selected_profile) ??
-    snapshot.profiles[0];
-  const nameInput = createTextInput("profile name (e.g. cs2)", selected?.name ?? "default");
-  const exeInput = createTextInput(
-    "cs2.exe, cs2",
-    formatExecutableList(selected?.match_executables ?? []),
-  );
-  container.appendChild(buildProfileList(snapshot, nameInput, exeInput, callbacks));
-
+  const nameInput = createTextInput("profile name (e.g. cs2)", draft.name);
+  const exeInput = createTextInput("cs2.exe, cs2", draft.executables);
   const errorBox = createBadge("var(--alert-vermilion)");
+
+  const delBtn = createButton("Delete", "btn danger", () => {
+    const name = nameInput.value.trim();
+    if (isDeletable(name, snapshot)) {
+      callbacks.onDeleteProfile(name);
+    }
+  });
+  const syncDeleteState = () => {
+    delBtn.disabled = !isDeletable(nameInput.value.trim(), snapshot);
+  };
+  const propagateDraft = (dirty: boolean): void => {
+    callbacks.onDraftChange({
+      name: nameInput.value,
+      executables: exeInput.value,
+      dirty,
+    });
+  };
+
+  container.appendChild(
+    buildProfileList(snapshot, nameInput, exeInput, callbacks, syncDeleteState),
+  );
+  nameInput.addEventListener("input", () => {
+    propagateDraft(true);
+    syncDeleteState();
+  });
+  exeInput.addEventListener("input", () => propagateDraft(true));
+  syncDeleteState();
+
   const saveBtn = createButton("Save Profile", "btn primary", () => {
     const executables = parseExecutableList(exeInput.value);
     const error = validateProfileDraft(nameInput.value, executables);
@@ -54,27 +82,16 @@ export function renderProfileRack(
     callbacks.onSaveProfile({
       name: nameInput.value.trim(),
       match_executables: executables,
-      dsp: { ...liveParams },
+      dsp: { ...callbacks.getLiveParams() },
     });
   });
-
-  const delBtn = createButton("Delete", "btn danger", () => {
-    const name = nameInput.value.trim();
-    if (isDeletable(name, snapshot)) {
-      callbacks.onDeleteProfile(name);
-    }
-  });
-  const syncDeleteState = () => {
-    delBtn.disabled = !isDeletable(nameInput.value.trim(), snapshot);
-  };
-  nameInput.addEventListener("input", syncDeleteState);
-  syncDeleteState();
 
   const newBtn = createButton("New", "btn", () => {
     nameInput.value = "";
     exeInput.value = "";
     errorBox.textContent = "";
     syncDeleteState();
+    callbacks.onNewDraft();
     nameInput.focus();
   });
 
@@ -120,6 +137,7 @@ function buildProfileList(
   nameInput: HTMLInputElement,
   exeInput: HTMLInputElement,
   callbacks: ProfileRackCallbacks,
+  syncDeleteState: () => void,
 ): HTMLDivElement {
   const list = document.createElement("div");
   list.className = "profile-list";
@@ -138,7 +156,12 @@ function buildProfileList(
     row.addEventListener("click", () => {
       nameInput.value = profile.name;
       exeInput.value = formatExecutableList(profile.match_executables);
-      nameInput.dispatchEvent(new Event("input"));
+      callbacks.onDraftChange({
+        name: nameInput.value,
+        executables: exeInput.value,
+        dirty: false,
+      });
+      syncDeleteState();
       callbacks.onModeChange("manual", profile.name);
     });
     list.appendChild(row);

@@ -122,6 +122,31 @@ fn zero_capacity_ring_and_zero_channels_do_not_panic() {
 }
 
 #[test]
+fn has_full_block_reflects_ring_availability_across_burst_drain() {
+    let (mut producer, consumer) = audio_ring(BLOCK_SIZE * 16);
+    let config = Arc::new(AtomicConfig::new(DspParams::default()));
+    let clock = FakeClock(AtomicU64::new(0));
+    let mut worker = HapticsWorker::new(consumer, SpySink::new(), config, clock, 48_000.0, 8);
+
+    let silence = [0.0f32; BLOCK_SIZE];
+    for _ in 0..10 {
+        assert_eq!(producer.push_mono(&silence), 0);
+    }
+    let burst: Vec<f32> = (0..BLOCK_SIZE)
+        .map(|i| (TAU * 80.0 * i as f32 / 48_000.0).sin())
+        .collect();
+    assert_eq!(producer.push_mono(&burst), 0);
+
+    for step in 0..11u64 {
+        assert!(worker.has_full_block(), "missing block at step {step}");
+        worker.clock().0.store(step * 5, Ordering::Relaxed);
+        let _ = worker.poll_once();
+    }
+    assert!(!worker.has_full_block());
+    assert_eq!(worker.sink().played, vec![1]);
+}
+
+#[test]
 fn concurrent_producer_config_and_worker_run_without_deadlock() {
     let (mut producer, consumer) = audio_ring(BLOCK_SIZE * 32);
     let config = Arc::new(AtomicConfig::new(DspParams::default()));

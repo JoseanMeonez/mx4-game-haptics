@@ -190,6 +190,12 @@ impl ProfileSwitcher {
         self.active_profile.as_deref()
     }
 
+    /// Aligns switcher memory with an externally applied profile and live parameters.
+    pub fn sync_external(&mut self, profile_name: String, params: DspParams) {
+        self.active_profile = Some(profile_name);
+        self.last_params = Some(params.clamped());
+    }
+
     pub fn tick(
         &mut self,
         collection: &ProfileCollection,

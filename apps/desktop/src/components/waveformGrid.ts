@@ -1,12 +1,10 @@
-import { formatWaveformHex } from "../state";
+import { buildWaveformOptions, formatWaveformHex } from "../state";
 import type { LiveParamsDto } from "../types";
 
 export interface WaveformGridCallbacks {
   onTestPulse: (waveformId: number) => void;
   onBindingChange: (next: LiveParamsDto) => void;
 }
-
-const FALLBACK_WAVEFORMS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
 export function renderWaveformGrid(
   container: HTMLElement,
@@ -19,7 +17,9 @@ export function renderWaveformGrid(
   title.className = "module-title";
   title.textContent = "Firmware Waveforms & Audition";
   container.replaceChildren(title);
-  const ids = discovered.length > 0 ? discovered : FALLBACK_WAVEFORMS;
+  const ids = buildWaveformOptions(discovered, params.light_waveform_id)
+    .filter((option) => option.supported)
+    .map((option) => option.id);
 
   const bindings = document.createElement("div");
   bindings.className = "inline-row";
@@ -36,8 +36,10 @@ export function renderWaveformGrid(
     label.className = "badge";
     label.textContent = labelText;
     const select = document.createElement("select");
-    for (const id of ids) {
-      select.add(new Option(`ID ${id} (${formatWaveformHex(id)})`, String(id)));
+    for (const option of buildWaveformOptions(discovered, value)) {
+      const suffix = option.supported ? "" : ", unsupported";
+      const text = `ID ${option.id} (${formatWaveformHex(option.id)}${suffix})`;
+      select.add(new Option(text, String(option.id)));
     }
     select.value = String(value);
     select.addEventListener("change", () => onPick(Number(select.value)));

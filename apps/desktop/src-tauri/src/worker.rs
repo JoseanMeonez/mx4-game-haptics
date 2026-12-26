@@ -17,6 +17,7 @@ const AUDIO_RING_CAPACITY: usize = 48_000;
 const RX_DRAIN_CADENCE: u64 = 8;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
 const WORKER_IDLE_SLEEP: Duration = Duration::from_millis(1);
+const MAX_BLOCKS_PER_STEP: usize = 32;
 
 type ProcessLister = Box<dyn Fn() -> (bool, Vec<String>) + Send>;
 type BoxedWorker = HapticsWorker<BoxedSink, MonotonicClock>;
@@ -242,7 +243,9 @@ struct WorkerContext<'a> {
 struct WorkerLoop {
     backoff: BackoffSchedule,
     next_retry: Instant,
-    last_warning: Option<String>,
+    hid_warning: Option<String>,
+    audio_warning: Option<String>,
+    permission_warning: Option<String>,
 }
 
 impl WorkerLoop {
@@ -250,17 +253,25 @@ impl WorkerLoop {
         Self {
             backoff: BackoffSchedule::new(),
             next_retry: Instant::now(),
-            last_warning: None,
+            hid_warning: None,
+            audio_warning: None,
+            permission_warning: None,
         }
+    }
+
+    fn effective_warning(&self) -> Option<String> {
+        self.hid_warning
+            .clone()
+            .or_else(|| self.audio_warning.clone())
+            .or_else(|| self.permission_warning.clone())
     }
 }
 
 fn run_worker(mut ctx: WorkerContext<'_>, initial_target: AudioTarget) {
     let (producer, consumer) = audio_ring(AUDIO_RING_CAPACITY);
     let mut audio = ctx.backend.create_audio_source(producer);
-    if let Err(err) = audio.start(&initial_target) {
-        update_warning(&ctx.state, Some(err.to_string()), &ctx.on_status);
-    }
+    let mut loop_state = WorkerLoop::new();
+    start_audio(&ctx, audio.as_mut(), &initial_target, &mut loop_state);
     let mut worker = HapticsWorker::new(
         consumer,
         BoxedSink(Box::new(DisconnectedSink)),
@@ -269,9 +280,21 @@ fn run_worker(mut ctx: WorkerContext<'_>, initial_target: AudioTarget) {
         AUDIO_SAMPLE_RATE,
         RX_DRAIN_CADENCE,
     );
-    let mut loop_state = WorkerLoop::new();
     while step_worker(&mut ctx, &mut worker, audio.as_mut(), &mut loop_state) {}
     audio.stop();
+}
+
+fn start_audio(
+    ctx: &WorkerContext<'_>,
+    audio: &mut dyn AudioSource,
+    target: &AudioTarget,
+    loop_state: &mut WorkerLoop,
+) {
+    loop_state.audio_warning = match audio.start(target) {
+        Ok(()) => None,
+        Err(err) => Some(err.to_string()),
+    };
+    publish_warning(&ctx.state, loop_state, &ctx.on_status);
 }
 
 fn step_worker(
@@ -280,16 +303,30 @@ fn step_worker(
     audio: &mut dyn AudioSource,
     loop_state: &mut WorkerLoop,
 ) -> bool {
-    if !handle_commands(&ctx.rx, worker, audio, &ctx.state, &ctx.on_status) {
+    if !handle_commands(
+        &ctx.rx,
+        worker,
+        audio,
+        &ctx.state,
+        loop_state,
+        &ctx.on_status,
+    ) {
         return false;
     }
     try_reconnect(ctx, worker, loop_state);
     sync_permission_warning(ctx, loop_state);
-    let had_event = worker.poll_once().is_some();
+    let mut drained = 0usize;
+    while drained < MAX_BLOCKS_PER_STEP && worker.has_full_block() {
+        let _ = worker.poll_once();
+        drained += 1;
+        if worker.sink().connection_state() == ConnectionState::Disconnected {
+            break;
+        }
+    }
     if worker.sink().connection_state() == ConnectionState::Disconnected {
         mark_disconnected(&ctx.state, &ctx.on_status);
     }
-    if !had_event {
+    if !worker.has_full_block() {
         thread::sleep(WORKER_IDLE_SLEEP);
     }
     true
@@ -300,10 +337,11 @@ fn handle_commands(
     worker: &mut BoxedWorker,
     audio: &mut dyn AudioSource,
     state: &Arc<Mutex<RuntimeState>>,
+    loop_state: &mut WorkerLoop,
     on_status: &StatusCallback,
 ) -> bool {
     while let Ok(cmd) = rx.try_recv() {
-        if !execute_command(cmd, worker, audio, state, on_status) {
+        if !execute_command(cmd, worker, audio, state, loop_state, on_status) {
             return false;
         }
     }
@@ -315,6 +353,7 @@ fn execute_command(
     worker: &mut BoxedWorker,
     audio: &mut dyn AudioSource,
     state: &Arc<Mutex<RuntimeState>>,
+    loop_state: &mut WorkerLoop,
     on_status: &StatusCallback,
 ) -> bool {
     match cmd {
@@ -325,7 +364,8 @@ fn execute_command(
             handle_sync_config(enabled, intensity, worker, state, on_status);
         }
         WorkerCommand::SwitchAudioTarget { target, reply } => {
-            let _ = reply.send(switch_audio_target(audio, &target, state, on_status));
+            let res = switch_audio_target(audio, &target, state, loop_state, on_status);
+            let _ = reply.send(res);
         }
         WorkerCommand::Shutdown => return false,
     }
@@ -369,12 +409,12 @@ fn switch_audio_target(
     audio: &mut dyn AudioSource,
     target: &AudioTarget,
     state: &Arc<Mutex<RuntimeState>>,
+    loop_state: &mut WorkerLoop,
     on_status: &StatusCallback,
 ) -> Result<(), String> {
     let res = audio.start(target).map_err(|err| err.to_string());
-    if let Err(msg) = &res {
-        update_warning(state, Some(msg.clone()), on_status);
-    }
+    loop_state.audio_warning = res.as_ref().err().cloned();
+    publish_warning(state, loop_state, on_status);
     res
 }
 
@@ -405,13 +445,12 @@ fn apply_connection(
     let _ = conn.sink.set_device_config(snap.enabled, snap.intensity);
     let _ = worker.replace_sink(BoxedSink(conn.sink));
     loop_state.backoff.reset();
+    loop_state.hid_warning = conn.warning.clone();
     if let Ok(mut guard) = ctx.state.lock() {
         guard.connection = ConnectionState::Connected(conn.transport);
         guard.waveforms = conn.waveforms;
-        if conn.warning.is_some() {
-            guard.warning = conn.warning;
-        }
     }
+    publish_warning(&ctx.state, loop_state, &ctx.on_status);
     (ctx.on_status)();
 }
 
@@ -419,16 +458,25 @@ fn schedule_retry(ctx: &WorkerContext<'_>, loop_state: &mut WorkerLoop, err: Hap
     let delay = Duration::from_millis(loop_state.backoff.next_delay_ms());
     loop_state.next_retry = Instant::now() + delay;
     if let HapticError::PermissionDenied(msg) = err {
-        update_warning(&ctx.state, Some(msg), &ctx.on_status);
+        loop_state.hid_warning = Some(msg);
+        publish_warning(&ctx.state, loop_state, &ctx.on_status);
     }
 }
 
 fn sync_permission_warning(ctx: &WorkerContext<'_>, loop_state: &mut WorkerLoop) {
     let warning = ctx.backend.permission_warning();
-    if warning.is_some() && warning != loop_state.last_warning {
-        update_warning(&ctx.state, warning.clone(), &ctx.on_status);
-        loop_state.last_warning = warning;
+    if warning != loop_state.permission_warning {
+        loop_state.permission_warning = warning;
+        publish_warning(&ctx.state, loop_state, &ctx.on_status);
     }
+}
+
+fn publish_warning(
+    state: &Arc<Mutex<RuntimeState>>,
+    loop_state: &WorkerLoop,
+    on_status: &StatusCallback,
+) {
+    update_warning(state, loop_state.effective_warning(), on_status);
 }
 
 fn mark_disconnected(state: &Arc<Mutex<RuntimeState>>, on_status: &StatusCallback) {

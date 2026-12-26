@@ -1,3 +1,4 @@
+import { clampLiveParams, DSP_SLIDER_SPECS, type DspSliderSpec } from "../state";
 import type { AudioTargetDto, AudioTargetsDto, LiveParamsDto } from "../types";
 
 export interface DspRackCallbacks {
@@ -5,26 +6,6 @@ export interface DspRackCallbacks {
   onAudioTargetChange: (target: AudioTargetDto) => void;
   onRefreshProcesses: () => void;
 }
-
-interface SliderSpec {
-  key: keyof Pick<
-    LiveParamsDto,
-    "lowpass_hz" | "threshold" | "heavy_threshold_multiplier" | "cooldown_ms" | "intensity"
-  >;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  format: (v: number) => string;
-}
-
-const SLIDERS: SliderSpec[] = [
-  { key: "lowpass_hz", label: "Low-Pass Cutoff", min: 30, max: 160, step: 1, format: (v) => `${Math.round(v)} Hz` },
-  { key: "threshold", label: "Onset Threshold", min: 0.05, max: 0.8, step: 0.01, format: (v) => v.toFixed(2) },
-  { key: "heavy_threshold_multiplier", label: "Heavy Ratio", min: 1.0, max: 4.0, step: 0.05, format: (v) => `${v.toFixed(2)}×` },
-  { key: "cooldown_ms", label: "Cooldown Gate", min: 16, max: 200, step: 1, format: (v) => `${Math.round(v)} ms` },
-  { key: "intensity", label: "Hardware Intensity", min: 0, max: 100, step: 1, format: (v) => `${Math.round(v)}%` },
-];
 
 export function renderDspRack(
   container: HTMLElement,
@@ -40,7 +21,7 @@ export function renderDspRack(
   container.appendChild(buildSourceSelect(audioTargets, callbacks));
 
   const current = { ...params };
-  for (const spec of SLIDERS) {
+  for (const spec of DSP_SLIDER_SPECS) {
     container.appendChild(buildSlider(spec, current, callbacks.onParamsChange));
   }
 }
@@ -95,7 +76,7 @@ function buildSourceSelect(
 }
 
 function buildSlider(
-  spec: SliderSpec,
+  spec: DspSliderSpec,
   current: LiveParamsDto,
   onParamsChange: (next: LiveParamsDto) => void,
 ): HTMLDivElement {
@@ -120,7 +101,7 @@ function buildSlider(
     const nextValue = Number(input.value);
     current[spec.key] = nextValue;
     readout.textContent = spec.format(nextValue);
-    onParamsChange({ ...current });
+    onParamsChange(clampLiveParams({ ...current }));
   });
   control.append(head, input);
   return control;

@@ -55,6 +55,29 @@ impl ActiveAppWatcher {
         config: Arc<AtomicConfig>,
         detector: D,
         poll_interval: Duration,
+        on_switch: F,
+    ) -> Result<Self, HapticError>
+    where
+        D: ActiveAppDetector + Send + 'static,
+        F: FnMut(ProfileSwitchEvent) + Send + 'static,
+    {
+        let switcher = Arc::new(Mutex::new(ProfileSwitcher::new()));
+        Self::start_shared(
+            collection,
+            config,
+            switcher,
+            detector,
+            poll_interval,
+            on_switch,
+        )
+    }
+
+    pub fn start_shared<D, F>(
+        collection: Arc<Mutex<ProfileCollection>>,
+        config: Arc<AtomicConfig>,
+        switcher: Arc<Mutex<ProfileSwitcher>>,
+        detector: D,
+        poll_interval: Duration,
         mut on_switch: F,
     ) -> Result<Self, HapticError>
     where
@@ -65,16 +88,13 @@ impl ActiveAppWatcher {
         let stop_thread = Arc::clone(&stop);
         let handle = thread::Builder::new()
             .name("mx4-active-app-watcher".to_owned())
-            .spawn(move || {
-                let mut switcher = ProfileSwitcher::new();
-                loop {
-                    let event = run_tick(&collection, &detector, &config, &mut switcher);
-                    if let Some(ev) = event {
-                        on_switch(ev);
-                    }
-                    if stop_thread.wait_timeout(poll_interval) {
-                        break;
-                    }
+            .spawn(move || loop {
+                let event = run_tick_shared(&collection, &detector, &config, &switcher);
+                if let Some(ev) = event {
+                    on_switch(ev);
+                }
+                if stop_thread.wait_timeout(poll_interval) {
+                    break;
                 }
             })
             .map_err(|err| HapticError::Storage(err.to_string()))?;
@@ -98,12 +118,13 @@ impl Drop for ActiveAppWatcher {
     }
 }
 
-fn run_tick(
+fn run_tick_shared(
     collection: &Mutex<ProfileCollection>,
     detector: &dyn ActiveAppDetector,
     config: &AtomicConfig,
-    switcher: &mut ProfileSwitcher,
+    switcher: &Mutex<ProfileSwitcher>,
 ) -> Option<ProfileSwitchEvent> {
     let snapshot = collection.lock().ok()?.clone();
-    switcher.tick(&snapshot, detector, config)
+    let mut guard = switcher.lock().ok()?;
+    guard.tick(&snapshot, detector, config)
 }

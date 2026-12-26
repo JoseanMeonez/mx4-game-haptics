@@ -1,13 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildWaveformOptions,
   clampLiveParams,
+  createDebouncer,
   debounce,
+  DSP_SLIDER_SPECS,
   formatConnectionLabel,
   formatExecutableList,
   formatWaveformHex,
   parseExecutableList,
+  shouldAcceptParamsReply,
+  syncDraftFromSnapshots,
   validateProfileDraft,
 } from "../src/state";
+import type { ProfileDraft } from "../src/state";
+import type { LiveParamsDto, ProfilesSnapshotDto } from "../src/types";
+
+const BASE_DSP: LiveParamsDto = {
+  enabled: true,
+  lowpass_hz: 120,
+  threshold: 0.22,
+  heavy_threshold_multiplier: 1.8,
+  cooldown_ms: 24,
+  intensity: 75,
+  light_waveform_id: 4,
+  heavy_waveform_id: 1,
+};
 
 describe("desktop pure state helpers", () => {
   it("clamps live DSP parameters to core safety bounds", () => {
@@ -60,5 +78,72 @@ describe("desktop pure state helpers", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith(3);
     vi.useRealTimers();
+  });
+
+  it("preserves_dirty_draft_across_status_updates_and_picks_active_profile_in_auto", () => {
+    const profiles: ProfilesSnapshotDto = {
+      active_mode: "auto",
+      selected_profile: "default",
+      profiles: [
+        { name: "default", match_executables: [], dsp: { ...BASE_DSP } },
+        { name: "cs2", match_executables: ["cs2.exe"], dsp: { ...BASE_DSP, intensity: 90 } },
+      ],
+    };
+    const dirty: ProfileDraft = { name: "unsaved", executables: "raw.exe", dirty: true };
+    expect(syncDraftFromSnapshots(dirty, profiles, "cs2")).toBe(dirty);
+
+    const switched: ProfilesSnapshotDto = {
+      ...profiles,
+      active_mode: "manual",
+      selected_profile: "default",
+    };
+    expect(syncDraftFromSnapshots(dirty, switched, "default")).toBe(dirty);
+
+    const clean: ProfileDraft = { name: "default", executables: "", dirty: false };
+    expect(syncDraftFromSnapshots(clean, profiles, "cs2")).toEqual({
+      name: "cs2",
+      executables: "cs2.exe",
+      dirty: false,
+    });
+    expect(syncDraftFromSnapshots(clean, switched, "cs2")).toEqual({
+      name: "default",
+      executables: "",
+      dirty: false,
+    });
+  });
+
+  it("rejects_stale_live_params_replies_and_flushes_debouncer", () => {
+    vi.useFakeTimers();
+    const spy = vi.fn();
+    const debouncer = createDebouncer(spy, 40);
+    debouncer.call(1);
+    debouncer.call(2);
+    debouncer.flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(2);
+    debouncer.flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    debouncer.call(3);
+    debouncer.cancel();
+    vi.advanceTimersByTime(40);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(shouldAcceptParamsReply(1, 2)).toBe(false);
+    expect(shouldAcceptParamsReply(2, 2)).toBe(true);
+    expect(shouldAcceptParamsReply(2, 3)).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("slider_specs_match_core_bounds_and_waveform_options_keep_unsupported_binding", () => {
+    const byKey = new Map(DSP_SLIDER_SPECS.map((spec) => [spec.key, spec]));
+    expect(byKey.get("lowpass_hz")).toMatchObject({ min: 30, max: 160 });
+    expect(byKey.get("threshold")).toMatchObject({ min: 0.001, max: 1.0, step: 0.005 });
+    expect(byKey.get("heavy_threshold_multiplier")).toMatchObject({ min: 1.0, max: 10.0 });
+    expect(byKey.get("cooldown_ms")).toMatchObject({ min: 16, max: 500 });
+    expect(byKey.get("intensity")).toMatchObject({ min: 0, max: 100 });
+
+    const options = buildWaveformOptions([0, 1, 4], 9);
+    expect(options.map((option) => option.id)).toEqual([0, 1, 4, 9]);
+    expect(options.find((option) => option.id === 9)?.supported).toBe(false);
+    expect(options.find((option) => option.id === 1)?.supported).toBe(true);
   });
 });

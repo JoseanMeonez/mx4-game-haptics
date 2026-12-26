@@ -1,9 +1,11 @@
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use haptics_core::config::{AtomicConfig, HapticProfile, ProfileCollection, ProfileMode};
+use haptics_core::config::{
+    AtomicConfig, ConfigChange, DspParams, HapticProfile, ProfileCollection, ProfileMode,
+};
 use haptics_core::ports::{ActiveAppDetector, AudioTarget, HapticError, ProfileStore};
-use haptics_core::profiles::DEFAULT_PROFILE_NAME;
+use haptics_core::profiles::{ProfileSwitcher, DEFAULT_PROFILE_NAME};
 use haptics_hal::profiles::ActiveAppWatcher;
 
 use crate::state::{
@@ -19,21 +21,36 @@ pub struct DesktopController {
     config: Arc<AtomicConfig>,
     runtime: EngineRuntime,
     watcher: Mutex<Option<ActiveAppWatcher>>,
+    switcher: Arc<Mutex<ProfileSwitcher>>,
     active_profile: Arc<Mutex<String>>,
     foreground_app: Arc<Mutex<Option<String>>>,
+    startup_warning: Mutex<Option<String>>,
     on_status: StatusCallback,
 }
 
 struct TrackingDetector<D> {
     inner: D,
     foreground_app: Arc<Mutex<Option<String>>>,
+    on_status: StatusCallback,
+}
+
+impl<D> TrackingDetector<D> {
+    fn cache_foreground(&self, detected: &Option<String>) -> bool {
+        let Ok(mut slot) = self.foreground_app.lock() else {
+            return false;
+        };
+        let changed = *slot != *detected;
+        *slot = detected.clone();
+        changed
+    }
 }
 
 impl<D: ActiveAppDetector> ActiveAppDetector for TrackingDetector<D> {
     fn foreground_executable(&self) -> Option<String> {
         let detected = self.inner.foreground_executable();
-        if let Ok(mut slot) = self.foreground_app.lock() {
-            *slot = detected.clone();
+        let changed = self.cache_foreground(&detected);
+        if changed {
+            (self.on_status)();
         }
         detected
     }
@@ -42,6 +59,7 @@ impl<D: ActiveAppDetector> ActiveAppDetector for TrackingDetector<D> {
 struct PreparedState {
     collection: Arc<Mutex<ProfileCollection>>,
     config: Arc<AtomicConfig>,
+    switcher: Arc<Mutex<ProfileSwitcher>>,
     active_profile: Arc<Mutex<String>>,
     foreground_app: Arc<Mutex<Option<String>>>,
     audio_target: AudioTarget,
@@ -50,19 +68,25 @@ struct PreparedState {
 fn prepare_state<D: ActiveAppDetector>(
     mut collection: ProfileCollection,
     detector: D,
+    on_status: StatusCallback,
 ) -> (PreparedState, TrackingDetector<D>) {
     collection.ensure_default();
     let foreground_app = Arc::new(Mutex::new(None));
     let detector = TrackingDetector {
         inner: detector,
         foreground_app: Arc::clone(&foreground_app),
+        on_status,
     };
     let initial_fg = detector.foreground_executable();
     let resolved = collection.resolve_active(initial_fg.as_deref()).clone();
+    let initial_params = resolved.dsp.clamped();
+    let mut switcher = ProfileSwitcher::new();
+    switcher.sync_external(resolved.name.clone(), initial_params);
     let audio_target = collection.audio_target.clone();
     let prepared = PreparedState {
         collection: Arc::new(Mutex::new(collection)),
-        config: Arc::new(AtomicConfig::new(resolved.dsp.clamped())),
+        config: Arc::new(AtomicConfig::new(initial_params)),
+        switcher: Arc::new(Mutex::new(switcher)),
         active_profile: Arc::new(Mutex::new(resolved.name)),
         foreground_app,
         audio_target,
@@ -81,32 +105,54 @@ impl DesktopController {
     where
         D: ActiveAppDetector + Send + 'static,
     {
-        let (prepared, detector) = prepare_state(store.load().unwrap_or_default(), detector);
+        let (collection, startup_warning) = match store.load() {
+            Ok(collection) => (collection, None),
+            Err(err) => (ProfileCollection::default(), Some(err.to_string())),
+        };
+        let (prepared, detector) = prepare_state(collection, detector, Arc::clone(&on_status));
         let runtime = EngineRuntime::start(
             backend,
             Arc::clone(&prepared.config),
-            prepared.audio_target,
+            prepared.audio_target.clone(),
             Arc::clone(&on_status),
         )?;
         let watcher = start_watcher(
-            &prepared.collection,
-            &prepared.config,
+            &prepared,
             detector,
             poll_interval,
-            &prepared.active_profile,
             runtime.command_sender(),
             &on_status,
         )?;
-        Ok(Self {
+        Ok(Self::from_prepared(
+            store,
+            prepared,
+            runtime,
+            watcher,
+            startup_warning,
+            on_status,
+        ))
+    }
+
+    fn from_prepared(
+        store: Box<dyn ProfileStore + Send>,
+        prepared: PreparedState,
+        runtime: EngineRuntime,
+        watcher: ActiveAppWatcher,
+        startup_warning: Option<String>,
+        on_status: StatusCallback,
+    ) -> Self {
+        Self {
             store: Mutex::new(store),
             collection: prepared.collection,
             config: prepared.config,
             runtime,
             watcher: Mutex::new(Some(watcher)),
+            switcher: prepared.switcher,
             active_profile: prepared.active_profile,
             foreground_app: prepared.foreground_app,
+            startup_warning: Mutex::new(startup_warning),
             on_status,
-        })
+        }
     }
 
     pub fn set_process_lister(&self, lister: Box<dyn Fn() -> (bool, Vec<String>) + Send>) {
@@ -137,6 +183,7 @@ impl DesktopController {
             .lock()
             .ok()
             .and_then(|slot| slot.clone());
+        let permission_warning = self.effective_warning(rt.warning);
         StatusSnapshot {
             connected,
             transport,
@@ -145,7 +192,7 @@ impl DesktopController {
             active_profile,
             active_mode,
             foreground_app,
-            permission_warning: rt.warning,
+            permission_warning,
             live_params: LiveParamsDto::from(self.config.snapshot()),
         }
     }
@@ -156,19 +203,24 @@ impl DesktopController {
 
     pub fn update_live_params(&self, params: LiveParamsDto) -> Result<StatusSnapshot, String> {
         let clamped = params.to_domain();
-        let change = self.config.update(clamped);
-        if change.hardware_config_changed {
-            self.runtime
-                .sync_hardware_config(clamped.enabled, clamped.intensity);
-        }
-        (self.on_status)();
+        let change = {
+            let _guard = self.lock_switcher()?;
+            self.config.update(clamped)
+        };
+        self.after_live_change(clamped, change);
         Ok(self.status())
     }
 
     pub fn toggle_engine(&self) -> Result<StatusSnapshot, String> {
-        let mut current = self.config.snapshot();
-        current.enabled = !current.enabled;
-        self.update_live_params(LiveParamsDto::from(current))
+        let (clamped, change) = {
+            let _guard = self.lock_switcher()?;
+            let mut current = self.config.snapshot();
+            current.enabled = !current.enabled;
+            let clamped = current.clamped();
+            (clamped, self.config.update(clamped))
+        };
+        self.after_live_change(clamped, change);
+        Ok(self.status())
     }
 
     #[must_use]
@@ -275,7 +327,34 @@ impl DesktopController {
             .lock()
             .map_err(|_| "store lock poisoned".to_owned())?
             .save(collection)
-            .map_err(|err| err.to_string())
+            .map_err(|err| err.to_string())?;
+        if let Ok(mut warning) = self.startup_warning.lock() {
+            *warning = None;
+        }
+        Ok(())
+    }
+
+    fn lock_switcher(&self) -> Result<MutexGuard<'_, ProfileSwitcher>, String> {
+        self.switcher
+            .lock()
+            .map_err(|_| "profile switcher lock poisoned".to_owned())
+    }
+
+    fn after_live_change(&self, clamped: DspParams, change: ConfigChange) {
+        if change.hardware_config_changed {
+            self.runtime
+                .sync_hardware_config(clamped.enabled, clamped.intensity);
+        }
+        (self.on_status)();
+    }
+
+    fn effective_warning(&self, runtime_warning: Option<String>) -> Option<String> {
+        runtime_warning.or_else(|| {
+            self.startup_warning
+                .lock()
+                .ok()
+                .and_then(|warning| warning.clone())
+        })
     }
 
     fn resolve_current_profile(&self) -> HapticProfile {
@@ -293,7 +372,14 @@ impl DesktopController {
     fn apply_active_profile(&self) {
         let resolved = self.resolve_current_profile();
         let clamped = resolved.dsp.clamped();
-        let change = self.config.update(clamped);
+        let change = {
+            let Ok(mut switcher) = self.switcher.lock() else {
+                return;
+            };
+            let change = self.config.update(clamped);
+            switcher.sync_external(resolved.name.clone(), clamped);
+            change
+        };
         if let Ok(mut slot) = self.active_profile.lock() {
             *slot = resolved.name;
         }
@@ -311,22 +397,21 @@ impl Drop for DesktopController {
 }
 
 fn start_watcher<D>(
-    collection: &Arc<Mutex<ProfileCollection>>,
-    config: &Arc<AtomicConfig>,
+    prepared: &PreparedState,
     detector: D,
     poll_interval: Duration,
-    active_profile: &Arc<Mutex<String>>,
     sender: mpsc::Sender<WorkerCommand>,
     on_status: &StatusCallback,
 ) -> Result<ActiveAppWatcher, HapticError>
 where
     D: ActiveAppDetector + Send + 'static,
 {
-    let active_clone = Arc::clone(active_profile);
+    let active_clone = Arc::clone(&prepared.active_profile);
     let on_status_clone = Arc::clone(on_status);
-    ActiveAppWatcher::start(
-        Arc::clone(collection),
-        Arc::clone(config),
+    ActiveAppWatcher::start_shared(
+        Arc::clone(&prepared.collection),
+        Arc::clone(&prepared.config),
+        Arc::clone(&prepared.switcher),
         detector,
         poll_interval,
         move |ev| {

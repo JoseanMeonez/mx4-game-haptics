@@ -51,6 +51,11 @@ impl CoreAudioTapSource {
         self.tcc_suspected.load(Ordering::Relaxed)
     }
 
+    #[must_use]
+    pub fn tcc_suspected_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.tcc_suspected)
+    }
+
     fn reclaim_context(&mut self) {
         if let Some(ptr) = self.context.take() {
             // SAFETY: `ptr` was created from `Box::into_raw` in `start` and is reclaimed

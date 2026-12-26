@@ -7,7 +7,7 @@ pub mod state;
 pub mod tray;
 pub mod worker;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use haptics_hal::profiles::{
@@ -45,24 +45,36 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to build MX4 Game Haptics desktop app");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { api, code, .. } = event {
+    app.run(handle_run_event);
+}
+
+fn handle_run_event(app_handle: &tauri::AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::ExitRequested { api, code, .. } => {
             if code.is_none() {
                 api.prevent_exit();
-            } else if let Some(ctrl) = app_handle.try_state::<Arc<DesktopController>>() {
-                ctrl.shutdown();
+            } else {
+                shutdown_controller(app_handle);
             }
         }
-    });
+        RunEvent::Exit => shutdown_controller(app_handle),
+        _ => {}
+    }
+}
+
+fn shutdown_controller(app_handle: &tauri::AppHandle) {
+    if let Some(ctrl) = app_handle.try_state::<Arc<DesktopController>>() {
+        ctrl.shutdown();
+    }
 }
 
 fn init_controller(app_handle: tauri::AppHandle) -> Result<Arc<DesktopController>, String> {
     let store = TomlProfileStore::with_default_path().map_err(|err| err.to_string())?;
-    let slot: Arc<OnceLock<Arc<DesktopController>>> = Arc::new(OnceLock::new());
+    let slot: Arc<OnceLock<Weak<DesktopController>>> = Arc::new(OnceLock::new());
     let slot_cb = Arc::clone(&slot);
     let handle_cb = app_handle.clone();
     let on_status = Arc::new(move || {
-        let Some(ctrl) = slot_cb.get() else {
+        let Some(ctrl) = slot_cb.get().and_then(|weak| weak.upgrade()) else {
             return;
         };
         let snapshot = ctrl.status();
@@ -73,7 +85,7 @@ fn init_controller(app_handle: tauri::AppHandle) -> Result<Arc<DesktopController
             let _ = handle_cb.emit(STATUS_EVENT, &snapshot);
         }
         let handle_ui = handle_cb.clone();
-        let ctrl_ui = Arc::clone(ctrl);
+        let ctrl_ui = Arc::clone(&ctrl);
         let _ = handle_cb.run_on_main_thread(move || {
             refresh_tray(&handle_ui, &ctrl_ui);
         });
@@ -89,6 +101,6 @@ fn init_controller(app_handle: tauri::AppHandle) -> Result<Arc<DesktopController
         .map_err(|err| err.to_string())?,
     );
     controller.set_process_lister(Box::new(list_platform_processes));
-    let _ = slot.set(Arc::clone(&controller));
+    let _ = slot.set(Arc::downgrade(&controller));
     Ok(controller)
 }

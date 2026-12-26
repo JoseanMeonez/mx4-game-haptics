@@ -122,6 +122,12 @@ impl<S: HapticSink, C: Clock> HapticsWorker<S, C> {
         event
     }
 
+    /// Returns true when a complete block is available in the audio ring.
+    #[must_use]
+    pub fn has_full_block(&self) -> bool {
+        self.consumer.available() >= BLOCK_SIZE
+    }
+
     #[must_use]
     pub fn sink(&self) -> &S {
         &self.sink

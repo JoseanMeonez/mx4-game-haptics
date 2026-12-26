@@ -1,4 +1,6 @@
+#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "macos")]
 use std::sync::Arc;
 
 use haptics_core::engine::AudioProducer;
@@ -11,6 +13,7 @@ use crate::worker::{ConnectedBackend, EngineBackend};
 /// Production backend binding real MX Master 4 HID++ I/O and native OS audio loopback.
 #[derive(Default)]
 pub struct LiveEngineBackend {
+    #[cfg(target_os = "macos")]
     tcc_warning: Arc<AtomicBool>,
 }
 
@@ -33,13 +36,12 @@ impl EngineBackend for LiveEngineBackend {
     }
 
     fn create_audio_source(&mut self, producer: AudioProducer) -> Box<dyn AudioSource + Send> {
-        self.tcc_warning.store(false, Ordering::Relaxed);
         let source = create_platform_audio_source(producer);
-        Box::new(TrackedAudioSource {
-            inner: source,
-            #[cfg(target_os = "macos")]
-            tcc_warning: Arc::clone(&self.tcc_warning),
-        })
+        #[cfg(target_os = "macos")]
+        {
+            self.tcc_warning = source.tcc_suspected_flag();
+        }
+        Box::new(TrackedAudioSource { inner: source })
     }
 
     fn list_audio_processes(&self) -> (bool, Vec<String>) {
@@ -74,8 +76,6 @@ pub fn list_platform_processes() -> (bool, Vec<String>) {
 
 struct TrackedAudioSource {
     inner: haptics_hal::audio::PlatformAudioSource,
-    #[cfg(target_os = "macos")]
-    tcc_warning: Arc<AtomicBool>,
 }
 
 impl AudioSource for TrackedAudioSource {
@@ -84,10 +84,6 @@ impl AudioSource for TrackedAudioSource {
     }
 
     fn stop(&mut self) {
-        #[cfg(target_os = "macos")]
-        if self.inner.tcc_silence_suspected() {
-            self.tcc_warning.store(true, Ordering::Relaxed);
-        }
         self.inner.stop();
     }
 }
