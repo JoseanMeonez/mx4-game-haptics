@@ -1,0 +1,11 @@
+[package]
+name = "haptics-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ringbuf = "0.4"
+
+[lints]
+workspace = true
