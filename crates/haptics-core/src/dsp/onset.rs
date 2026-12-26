@@ -1,8 +1,8 @@
-const FAST_TAU_SECS: f32 = 0.006;
+const FAST_TAU_SECS: f32 = 0.012;
 const SLOW_TAU_SECS: f32 = 0.045;
 
-/// Dual-envelope transient detector comparing a fast (~6 ms) and slow (~45 ms) follower.
-/// Smooths sub-bass half-cycle ripple while preserving crisp transient detection in O(1) time.
+/// Dual-envelope transient detector comparing a fast (~12 ms) and slow (~45 ms) follower.
+/// Smooths sub-bass half-cycle ripple even at low thresholds (0.02) while crossing threshold in ~1 ms on impacts.
 #[derive(Debug, Clone, Copy)]
 pub struct OnsetDetector {
     fast_alpha: f32,

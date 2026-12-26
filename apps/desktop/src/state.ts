@@ -92,8 +92,8 @@ function clamp(value: number, min: number, max: number, fallback: number): numbe
 export function clampLiveParams(params: LiveParamsDto): LiveParamsDto {
   return {
     enabled: params.enabled,
-    lowpass_hz: clamp(params.lowpass_hz, 30, 160, 100),
-    threshold: clamp(params.threshold, 0.001, 1, 0.05),
+    lowpass_hz: clamp(params.lowpass_hz, 30, 160, 130),
+    threshold: clamp(params.threshold, 0.001, 1, 0.02),
     heavy_threshold_multiplier: clamp(params.heavy_threshold_multiplier, 1, 10, 1.75),
     cooldown_ms: Math.round(clamp(params.cooldown_ms, 16, 500, 40)),
     intensity: Math.round(clamp(params.intensity, 0, 100, 80)),
