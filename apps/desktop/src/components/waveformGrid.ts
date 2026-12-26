@@ -13,7 +13,7 @@ export function renderWaveformGrid(
   discovered: number[],
   callbacks: WaveformGridCallbacks,
 ): void {
-  container.className = "glass-panel";
+  container.className = "glass-panel stage-panel";
 
   const head = document.createElement("div");
   head.className = "panel-head";

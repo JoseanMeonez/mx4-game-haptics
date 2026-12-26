@@ -19,7 +19,7 @@ export function renderDspRack(
   audioTargets: AudioTargetsDto,
   callbacks: DspRackCallbacks,
 ): void {
-  container.className = "glass-panel";
+  container.className = "glass-panel stage-panel";
 
   const head = document.createElement("div");
   head.className = "panel-head";

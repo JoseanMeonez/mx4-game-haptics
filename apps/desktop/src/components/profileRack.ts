@@ -22,7 +22,7 @@ export function renderProfileRack(
   draft: ProfileDraft,
   callbacks: ProfileRackCallbacks,
 ): void {
-  container.className = "glass-panel profile-panel";
+  container.className = "glass-panel stage-panel profile-panel";
 
   const head = document.createElement("div");
   head.className = "panel-head";

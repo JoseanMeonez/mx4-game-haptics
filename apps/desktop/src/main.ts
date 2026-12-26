@@ -2,8 +2,8 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import "@fontsource-variable/geist";
 import "./styles.css";
 import { renderDspRack } from "./components/dspRack";
-import { renderHeader } from "./components/header";
 import { renderProfileRack } from "./components/profileRack";
+import { renderAlertBanner, renderSidebar, type NavTab } from "./components/sidebar";
 import { renderWaveformGrid } from "./components/waveformGrid";
 import { api } from "./ipc";
 import {
@@ -34,22 +34,20 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-const headerEl = el("header");
-const dspEl = el("section");
-const wfEl = el("section");
-const profileEl = el("aside");
+const sidebarEl = el("aside");
+const alertEl = el("div", "alert-host");
+const stageEl = el("section");
+const mainCol = el("main", "main-stage");
 const toastEl = el("div", "toast-pill");
 toastEl.setAttribute("role", "status");
 toastEl.setAttribute("aria-live", "polite");
 
-const leftCol = el("div", "primary-column");
-const grid = el("div", "workspace-grid");
-const shell = el("main", "app-shell");
-leftCol.append(dspEl, wfEl);
-grid.append(leftCol, profileEl);
-shell.append(headerEl, grid, toastEl);
+const shell = el("div", "app-shell");
+mainCol.append(alertEl, stageEl);
+shell.append(sidebarEl, mainCol, toastEl);
 root.appendChild(shell);
 
+let activeTab: NavTab = "response";
 let status: StatusSnapshot | null = null;
 let profiles: ProfilesSnapshotDto | null = null;
 let audioTargets: AudioTargetsDto | null = null;
@@ -58,6 +56,8 @@ let paramsSeq = 0;
 let unlisten: UnlistenFn | null = null;
 let draggingSlider = false;
 let pendingRender = false;
+let lastSidebarSig = "";
+let lastWarning: string | null | undefined = undefined;
 
 function clearToast(): void {
   toastEl.textContent = "";
@@ -95,11 +95,23 @@ function applyStatus(next: StatusSnapshot): void {
     audioTargets = { ...audioTargets, active_target: next.audio_target };
   }
   syncDraft(next.active_profile);
-  requestRender();
+  requestRender(false);
 }
 
 function toggleEngine(): void {
   guard(api.toggleEngine(), applyStatus);
+}
+
+function selectTab(nextTab: NavTab): void {
+  if (nextTab === activeTab) {
+    return;
+  }
+  if (activeTab === "response") {
+    paramsDebouncer.flush();
+  }
+  draggingSlider = false;
+  activeTab = nextTab;
+  requestRender(true);
 }
 
 const paramsDebouncer = createDebouncer<LiveParamsDto>((next) => {
@@ -152,55 +164,59 @@ function applyAudioTarget(target: AudioTargetDto): void {
 function refreshAudioTargets(): void {
   guard(api.listAudioTargets(), (next) => {
     audioTargets = next;
-    requestRender();
+    requestRender(true);
   });
 }
 
-function renderHeaderRegion(): void {
-  if (status) {
-    renderHeader(headerEl, status, { onToggleEngine: toggleEngine });
-  }
-}
-
-function renderDspRegion(): boolean {
-  if (!status || !audioTargets) {
-    return false;
-  }
-  if (draggingSlider || hasFocused(dspEl, 'input[type="range"], select')) {
-    return true;
-  }
-  renderDspRack(dspEl, status.live_params, audioTargets, {
-    onParamsChange: applyLiveParams,
-    onAudioTargetChange: applyAudioTarget,
-    onRefreshProcesses: refreshAudioTargets,
-  });
-  return false;
-}
-
-function renderWaveformRegion(): boolean {
+function renderSidebarRegion(force: boolean): void {
   if (!status) {
-    return false;
+    return;
   }
-  if (hasFocused(wfEl, "select")) {
-    return true;
+  const sig = `${status.connected}|${status.transport ?? ""}|${status.live_params.enabled}|${activeTab}`;
+  if (force || sig !== lastSidebarSig) {
+    lastSidebarSig = sig;
+    renderSidebar(sidebarEl, status, activeTab, {
+      onSelectTab: selectTab,
+      onToggleEngine: toggleEngine,
+    });
   }
-  renderWaveformGrid(wfEl, status.live_params, status.waveforms, {
-    onTestPulse: (id) => {
-      guard(api.testWaveform(id), () => {});
-    },
-    onBindingChange: applyLiveParams,
-  });
-  return false;
+  if (force || status.permission_warning !== lastWarning) {
+    lastWarning = status.permission_warning;
+    renderAlertBanner(alertEl, status.permission_warning);
+  }
 }
 
-function renderProfileRegion(): boolean {
-  if (!status || !profiles) {
+function renderStageRegion(force: boolean): boolean {
+  if (!status || !profiles || !audioTargets) {
     return false;
   }
-  if (profileDraft.dirty || hasFocused(profileEl, "input, select, textarea")) {
+  if (activeTab === "response") {
+    if (!force && (draggingSlider || hasFocused(stageEl, 'input[type="range"], select'))) {
+      return true;
+    }
+    renderDspRack(stageEl, status.live_params, audioTargets, {
+      onParamsChange: applyLiveParams,
+      onAudioTargetChange: applyAudioTarget,
+      onRefreshProcesses: refreshAudioTargets,
+    });
+    return false;
+  }
+  if (activeTab === "waveforms") {
+    if (!force && hasFocused(stageEl, "select")) {
+      return true;
+    }
+    renderWaveformGrid(stageEl, status.live_params, status.waveforms, {
+      onTestPulse: (id) => {
+        guard(api.testWaveform(id), () => {});
+      },
+      onBindingChange: applyLiveParams,
+    });
+    return false;
+  }
+  if (!force && (profileDraft.dirty || hasFocused(stageEl, "input, select, textarea"))) {
     return true;
   }
-  renderProfileRack(profileEl, profiles, status.active_profile, profileDraft, {
+  renderProfileRack(stageEl, profiles, status.active_profile, profileDraft, {
     onModeChange: (mode, selected) => applyProfiles(api.setProfileMode(mode, selected), false),
     onSaveProfile: (profile) => applyProfiles(api.saveProfile(profile), true),
     onDeleteProfile: (name) => applyProfiles(api.deleteProfile(name), true),
@@ -215,20 +231,17 @@ function renderProfileRegion(): boolean {
   return false;
 }
 
-function requestRender(): void {
+function requestRender(force: boolean): void {
   if (!status || !profiles || !audioTargets) {
     return;
   }
-  renderHeaderRegion();
-  const dspDeferred = renderDspRegion();
-  const waveformDeferred = renderWaveformRegion();
-  const profileDeferred = renderProfileRegion();
-  pendingRender = dspDeferred || waveformDeferred || profileDeferred;
+  renderSidebarRegion(force);
+  pendingRender = renderStageRegion(force);
 }
 
 function flushPendingRender(): void {
   if (pendingRender) {
-    requestRender();
+    requestRender(false);
   }
 }
 
@@ -243,7 +256,7 @@ function handleStatus(next: StatusSnapshot): void {
       if (status) {
         profileDraft = syncDraftFromSnapshots(profileDraft, profiles, status.active_profile);
       }
-      requestRender();
+      requestRender(false);
     });
   }
 }
@@ -256,10 +269,10 @@ function endSliderDrag(): void {
   flushPendingRender();
 }
 
-dspEl.addEventListener("pointerdown", (event) => {
+stageEl.addEventListener("pointerdown", (event) => {
   draggingSlider = event.target instanceof HTMLInputElement && event.target.type === "range";
 });
-dspEl.addEventListener("change", endSliderDrag);
+stageEl.addEventListener("change", endSliderDrag);
 window.addEventListener("pointerup", endSliderDrag);
 window.addEventListener("pointercancel", endSliderDrag);
 document.addEventListener("click", flushPendingRender);

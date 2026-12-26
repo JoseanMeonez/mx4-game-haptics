@@ -1,8 +1,10 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-type IconName = "refresh" | "chevron" | "alert" | "copy";
+type IconName = "bluetooth" | "bolt" | "refresh" | "chevron" | "alert" | "copy";
 
 const ICON_PATHS: Record<IconName, readonly string[]> = {
+  bluetooth: ["M6.5 6.5 17.5 17.5 12 22V2l5.5 4.5-11 11"],
+  bolt: ["M13 2 4.5 13H12l-1 9 8.5-11H12l1-9Z"],
   refresh: ["M20 12a8 8 0 1 1-2.34-5.66", "M20 4v5h-5"],
   chevron: ["M6 9l6 6 6-6"],
   alert: [
