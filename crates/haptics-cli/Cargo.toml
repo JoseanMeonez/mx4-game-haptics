@@ -1,0 +1,12 @@
+[package]
+name = "haptics-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+haptics-core = { path = "../haptics-core" }
+haptics-hal = { path = "../haptics-hal" }
+
+[lints]
+workspace = true

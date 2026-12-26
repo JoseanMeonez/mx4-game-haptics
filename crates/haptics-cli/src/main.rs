@@ -1,0 +1,81 @@
+mod commands;
+
+use std::process::ExitCode;
+
+use commands::{run_bench, run_listen, run_play, run_probe, ListenOptions};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = dispatch(&args);
+    if let Err(err) = result {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn dispatch(args: &[String]) -> Result<(), String> {
+    let Some(cmd) = args.first().map(String::as_str) else {
+        print_usage();
+        return Ok(());
+    };
+    match cmd {
+        "probe" => run_probe().map_err(|e| e.to_string()),
+        "play" => parse_and_play(&args[1..]),
+        "bench" => parse_and_bench(&args[1..]),
+        "listen" => parse_and_listen(&args[1..]),
+        _ => Err(format!("unknown command '{cmd}'")),
+    }
+}
+
+fn parse_and_play(args: &[String]) -> Result<(), String> {
+    let id_str = args.first().ok_or("missing <waveform_id>")?;
+    let waveform_id = id_str.parse::<u8>().map_err(|_| "invalid waveform_id")?;
+    let intensity = flag_value(args, "--intensity")
+        .map(|v| v.parse::<u8>().map_err(|_| "invalid --intensity"))
+        .transpose()?;
+    run_play(waveform_id, intensity).map_err(|e| e.to_string())
+}
+
+fn parse_and_bench(args: &[String]) -> Result<(), String> {
+    let blocks = flag_value(args, "--blocks")
+        .map(|v| v.parse::<usize>().map_err(|_| "invalid --blocks"))
+        .transpose()?
+        .unwrap_or(1_000);
+    run_bench(blocks).map_err(|e| e.to_string())
+}
+
+fn parse_and_listen(args: &[String]) -> Result<(), String> {
+    let defaults = ListenOptions::default();
+    let opts = ListenOptions {
+        process: flag_value(args, "--process").map(str::to_owned),
+        lowpass_hz: parse_flag(args, "--lowpass")?.unwrap_or(defaults.lowpass_hz),
+        threshold: parse_flag(args, "--threshold")?.unwrap_or(defaults.threshold),
+        cooldown_ms: parse_flag(args, "--cooldown")?.unwrap_or(defaults.cooldown_ms),
+        intensity: parse_flag(args, "--intensity")?.unwrap_or(defaults.intensity),
+        duration_secs: parse_flag(args, "--duration-secs")?,
+    };
+    run_listen(opts).map_err(|e| e.to_string())
+}
+
+fn parse_flag<T: std::str::FromStr>(args: &[String], flag: &str) -> Result<Option<T>, String> {
+    flag_value(args, flag)
+        .map(|v| v.parse::<T>().map_err(|_| format!("invalid {flag}")))
+        .transpose()
+}
+
+fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.windows(2)
+        .find(|w| w[0] == flag)
+        .map(|w| w[1].as_str())
+}
+
+fn print_usage() {
+    println!("Usage:");
+    println!("  haptics-cli probe");
+    println!("  haptics-cli play <waveform_id> [--intensity <0..100>]");
+    println!("  haptics-cli bench [--blocks <n>]");
+    println!(
+        "  haptics-cli listen [--process <exe>] [--lowpass <hz>] [--threshold <f32>] [--cooldown <ms>] [--intensity <0..100>] [--duration-secs <n>]"
+    );
+}
