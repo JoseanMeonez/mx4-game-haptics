@@ -5,7 +5,6 @@ import {
   type ProfileDraft,
 } from "../state";
 import type { LiveParamsDto, ProfileDto, ProfileModeDto, ProfilesSnapshotDto } from "../types";
-import { createIcon } from "./icons";
 
 export interface ProfileRackCallbacks {
   onModeChange: (mode: ProfileModeDto, selected: string | null) => void;
@@ -28,23 +27,19 @@ export function renderProfileRack(
   const head = document.createElement("div");
   head.className = "panel-head";
 
-  const titleGroup = document.createElement("div");
-  titleGroup.className = "panel-title-group";
-  titleGroup.appendChild(createIcon("layers", 16));
   const title = document.createElement("h2");
   title.className = "panel-title";
   title.textContent = "Profiles";
-  titleGroup.appendChild(title);
 
-  head.append(titleGroup, buildModeSwitch(snapshot, callbacks));
+  head.append(title, buildModeSwitch(snapshot, callbacks));
 
-  const nameInput = createTextInput("profile-name-input", "e.g. cs2", draft.name);
+  const nameInput = createTextInput("profile-name-input", "cs2", draft.name);
   const exeInput = createTextInput("profile-exe-input", "cs2.exe, valorant.exe", draft.executables);
   const errorBox = document.createElement("p");
   errorBox.className = "field-error";
   errorBox.setAttribute("role", "alert");
 
-  const delBtn = buildActionButton("Delete", "glass-btn danger", "trash", () => {
+  const delBtn = createButton("Delete", "glass-btn danger", () => {
     const name = nameInput.value.trim();
     if (isDeletable(name, snapshot)) {
       callbacks.onDeleteProfile(name);
@@ -78,11 +73,7 @@ export function renderProfileRack(
   exeInput.addEventListener("input", () => propagateDraft(true));
   syncDeleteState();
 
-  const saveBtn = document.createElement("button");
-  saveBtn.type = "button";
-  saveBtn.className = "glass-btn primary";
-  saveBtn.textContent = "Save";
-  saveBtn.addEventListener("click", () => {
+  const saveBtn = createButton("Save", "glass-btn primary", () => {
     const executables = parseExecutableList(exeInput.value);
     const error = validateProfileDraft(nameInput.value, executables);
     if (error) {
@@ -98,7 +89,7 @@ export function renderProfileRack(
     });
   });
 
-  const newBtn = buildActionButton("New", "glass-btn", "plus", () => {
+  const newBtn = createButton("New", "glass-btn", () => {
     nameInput.value = "";
     exeInput.value = "";
     errorBox.textContent = "";
@@ -113,13 +104,8 @@ export function renderProfileRack(
   const form = document.createElement("div");
   form.className = "profile-form";
   form.append(
-    wrapField("profile-name-input", "Profile Name", nameInput),
-    wrapField(
-      "profile-exe-input",
-      "Match Executables",
-      exeInput,
-      "Comma-separated executable names for Auto mode.",
-    ),
+    wrapField("profile-name-input", "Name", nameInput),
+    wrapField("profile-exe-input", "Executables", exeInput),
     buildActionRow(saveBtn, newBtn, delBtn),
     errorBox,
   );
@@ -134,7 +120,7 @@ function buildModeSwitch(
   const seg = document.createElement("div");
   seg.className = "segmented";
   seg.setAttribute("role", "group");
-  seg.setAttribute("aria-label", "Profile switching mode");
+  seg.setAttribute("aria-label", "Profile mode");
 
   for (const mode of ["auto", "manual"] as const) {
     const btn = document.createElement("button");
@@ -171,7 +157,6 @@ function wrapField(
   forId: string,
   labelText: string,
   input: HTMLInputElement,
-  hintText?: string,
 ): HTMLDivElement {
   const group = document.createElement("div");
   group.className = "field-group";
@@ -181,26 +166,14 @@ function wrapField(
   label.htmlFor = forId;
   label.textContent = labelText;
   group.append(label, input);
-
-  if (hintText) {
-    const hint = document.createElement("span");
-    hint.className = "field-hint";
-    hint.textContent = hintText;
-    group.appendChild(hint);
-  }
   return group;
 }
 
-function buildActionButton(
-  label: string,
-  className: string,
-  iconName: "plus" | "trash",
-  onClick: () => void,
-): HTMLButtonElement {
+function createButton(label: string, className: string, onClick: () => void): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = className;
-  btn.append(createIcon(iconName, 14), document.createTextNode(label));
+  btn.textContent = label;
   btn.addEventListener("click", onClick);
   return btn;
 }

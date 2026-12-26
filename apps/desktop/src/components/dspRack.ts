@@ -24,15 +24,11 @@ export function renderDspRack(
   const head = document.createElement("div");
   head.className = "panel-head";
 
-  const titleGroup = document.createElement("div");
-  titleGroup.className = "panel-title-group";
-  titleGroup.appendChild(createIcon("sliders", 16));
   const title = document.createElement("h2");
   title.className = "panel-title";
-  title.textContent = "Audio & Response";
-  titleGroup.appendChild(title);
+  title.textContent = "Response";
 
-  head.append(titleGroup, buildSourcePicker(audioTargets, callbacks));
+  head.append(title, buildSourcePicker(audioTargets, callbacks));
 
   const stack = document.createElement("div");
   stack.className = "slider-stack";
@@ -45,7 +41,7 @@ export function renderDspRack(
   if (!audioTargets.process_selection_supported) {
     const note = document.createElement("p");
     note.className = "helper-note";
-    note.textContent = "Per-app capture unavailable on this OS — listening to system output.";
+    note.textContent = "Per-app audio capture is unavailable on this OS. Using system output.";
     container.appendChild(note);
   }
   container.appendChild(stack);
@@ -92,7 +88,7 @@ function buildSourcePicker(
   refresh.type = "button";
   refresh.className = "icon-btn";
   refresh.setAttribute("aria-label", "Refresh running applications");
-  refresh.title = "Refresh running applications";
+  refresh.title = "Refresh applications";
   refresh.disabled = !audioTargets.process_selection_supported;
   refresh.appendChild(createIcon("refresh", 14));
   refresh.addEventListener("click", callbacks.onRefreshProcesses);

@@ -1,4 +1,4 @@
-import { buildWaveformOptions, formatWaveformHex, waveformRoleBadge } from "../state";
+import { buildWaveformOptions, waveformRoleBadge } from "../state";
 import type { LiveParamsDto } from "../types";
 import { createIcon } from "./icons";
 
@@ -18,26 +18,18 @@ export function renderWaveformGrid(
   const head = document.createElement("div");
   head.className = "panel-head";
 
-  const titleGroup = document.createElement("div");
-  titleGroup.className = "panel-title-group";
-  titleGroup.appendChild(createIcon("waveform", 16));
   const title = document.createElement("h2");
   title.className = "panel-title";
   title.textContent = "Waveforms";
-  titleGroup.appendChild(title);
-
-  const hint = document.createElement("span");
-  hint.className = "panel-subtitle";
-  hint.textContent = "Tap any pad to feel pulse";
-  head.append(titleGroup, hint);
+  head.appendChild(title);
 
   const bindings = document.createElement("div");
   bindings.className = "binding-row";
   bindings.append(
-    buildBindingSelect("wf-light", "Light Impact", discovered, params.light_waveform_id, (id) =>
+    buildBindingSelect("wf-light", "Light", discovered, params.light_waveform_id, (id) =>
       callbacks.onBindingChange({ ...params, light_waveform_id: id }),
     ),
-    buildBindingSelect("wf-heavy", "Heavy Impact", discovered, params.heavy_waveform_id, (id) =>
+    buildBindingSelect("wf-heavy", "Heavy", discovered, params.heavy_waveform_id, (id) =>
       callbacks.onBindingChange({ ...params, heavy_waveform_id: id }),
     ),
   );
@@ -76,9 +68,8 @@ function buildBindingSelect(
   const select = document.createElement("select");
   select.id = id;
   for (const option of buildWaveformOptions(discovered, value)) {
-    const suffix = option.supported ? "" : " · unsupported";
-    const padded = String(option.id).padStart(2, "0");
-    select.add(new Option(`Waveform ${padded} (${formatWaveformHex(option.id)}${suffix})`, String(option.id)));
+    const suffix = option.supported ? "" : " (unsupported)";
+    select.add(new Option(`Waveform ${option.id}${suffix}`, String(option.id)));
   }
   select.value = String(value);
   select.addEventListener("change", () => onPick(Number(select.value)));
@@ -97,18 +88,14 @@ function buildWaveformPad(
   pad.type = "button";
   const role = waveformRoleBadge(id, params);
   pad.className = role ? "wf-pad bound" : "wf-pad";
-  pad.title = `Audition waveform ${id} (${formatWaveformHex(id)})`;
+  pad.title = `Test waveform ${id}`;
   pad.setAttribute("aria-label", `Test waveform ${id}`);
 
   const num = document.createElement("span");
   num.className = "wf-id";
-  num.textContent = String(id).padStart(2, "0");
+  num.textContent = String(id);
 
-  const hex = document.createElement("span");
-  hex.className = "wf-hex";
-  hex.textContent = formatWaveformHex(id);
-
-  pad.append(num, hex);
+  pad.appendChild(num);
   if (role) {
     const tag = document.createElement("span");
     tag.className = "wf-role";

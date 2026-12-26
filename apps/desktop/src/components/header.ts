@@ -1,4 +1,3 @@
-import { formatConnectionLabel } from "../state";
 import type { StatusSnapshot } from "../types";
 import { createIcon } from "./icons";
 
@@ -13,56 +12,49 @@ export function renderHeader(
 ): void {
   container.className = "glass-panel top-bar";
 
-  const mainRow = document.createElement("div");
-  mainRow.className = "top-bar-row";
-  mainRow.append(buildIdentity(status), buildEngineSwitch(status.live_params.enabled, callbacks));
+  const row = document.createElement("div");
+  row.className = "top-bar-row";
+  row.append(buildBrand(status), buildEngineSwitch(status.live_params.enabled, callbacks));
 
-  container.replaceChildren(mainRow);
+  container.replaceChildren(row);
   if (status.permission_warning) {
     container.appendChild(buildWarningBanner(status.permission_warning));
   }
 }
 
-function buildIdentity(status: StatusSnapshot): HTMLDivElement {
-  const cluster = document.createElement("div");
-  cluster.className = "brand-cluster";
+function formatSimpleStatus(connected: boolean, transport: string | null): string {
+  if (!connected) {
+    return "Disconnected";
+  }
+  if (transport === "Bluetooth LE") {
+    return "BLE";
+  }
+  if (transport === "Logi Bolt") {
+    return "Logi Bolt";
+  }
+  return transport ?? "Connected";
+}
 
-  const lens = document.createElement("div");
-  lens.className = "brand-lens";
-  lens.appendChild(createIcon("pulse", 18));
-
-  const copy = document.createElement("div");
-  copy.className = "brand-copy";
+function buildBrand(status: StatusSnapshot): HTMLDivElement {
+  const brand = document.createElement("div");
+  brand.className = "brand-inline";
 
   const title = document.createElement("h1");
   title.textContent = "MX4 Haptics";
 
-  const meta = document.createElement("div");
-  meta.className = "status-line";
+  const conn = document.createElement("div");
+  conn.className = "conn-status";
 
   const dot = document.createElement("span");
   dot.className = status.connected ? "status-dot ok" : "status-dot off";
   dot.setAttribute("aria-hidden", "true");
 
-  const conn = document.createElement("span");
-  conn.className = "status-primary";
-  conn.textContent = formatConnectionLabel(status.connected, status.transport);
+  const label = document.createElement("span");
+  label.textContent = formatSimpleStatus(status.connected, status.transport);
 
-  const profileText = document.createElement("span");
-  profileText.className = "status-detail";
-  profileText.textContent = `· ${status.active_profile}`;
-
-  meta.append(dot, conn, profileText);
-  if (status.foreground_app) {
-    const appText = document.createElement("span");
-    appText.className = "status-detail";
-    appText.textContent = `· ${status.foreground_app}`;
-    meta.appendChild(appText);
-  }
-
-  copy.append(title, meta);
-  cluster.append(lens, copy);
-  return cluster;
+  conn.append(dot, label);
+  brand.append(title, conn);
+  return brand;
 }
 
 function buildEngineSwitch(enabled: boolean, callbacks: HeaderCallbacks): HTMLButtonElement {

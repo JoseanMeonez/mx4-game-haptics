@@ -1,4 +1,5 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import "@fontsource-variable/geist";
 import "./styles.css";
 import { renderDspRack } from "./components/dspRack";
 import { renderHeader } from "./components/header";
