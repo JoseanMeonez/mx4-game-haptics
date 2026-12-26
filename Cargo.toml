@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/haptics-core", "crates/haptics-hal", "crates/haptics-cli"]
+members = ["crates/haptics-core", "crates/haptics-hal", "crates/haptics-cli", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
