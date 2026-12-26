@@ -1,37 +1,53 @@
 import type { StatusSnapshot } from "../types";
-import { createIcon } from "./icons";
+import { createIcon, type IconName } from "./icons";
 
 export type NavTab = "response" | "waveforms" | "profiles";
 
 interface NavItem {
   id: NavTab;
   label: string;
+  icon: IconName;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: "response", label: "Response" },
-  { id: "waveforms", label: "Waveforms" },
-  { id: "profiles", label: "Profiles" },
+  { id: "response", label: "Response", icon: "sliders" },
+  { id: "waveforms", label: "Waveforms", icon: "waveform" },
+  { id: "profiles", label: "Profiles", icon: "layers" },
 ];
 
 export interface SidebarCallbacks {
   onSelectTab: (tab: NavTab) => void;
   onToggleEngine: () => void;
+  onToggleCollapse: () => void;
 }
 
 export function renderSidebar(
   container: HTMLElement,
   status: StatusSnapshot,
   activeTab: NavTab,
+  collapsed: boolean,
   callbacks: SidebarCallbacks,
 ): void {
-  container.className = "glass-panel sidebar";
+  container.className = collapsed ? "glass-panel sidebar collapsed" : "glass-panel sidebar";
 
-  const brand = document.createElement("div");
-  brand.className = "sidebar-brand";
-  const title = document.createElement("h1");
-  title.textContent = "MX4 Haptics";
-  brand.appendChild(title);
+  const top = document.createElement("div");
+  top.className = "sidebar-top";
+  if (!collapsed) {
+    const title = document.createElement("h1");
+    title.className = "sidebar-title";
+    title.textContent = "MX4";
+    top.appendChild(title);
+  }
+
+  const collapseBtn = document.createElement("button");
+  collapseBtn.type = "button";
+  collapseBtn.className = "collapse-btn";
+  collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+  collapseBtn.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+  collapseBtn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  collapseBtn.appendChild(createIcon("sidebar", 16));
+  collapseBtn.addEventListener("click", callbacks.onToggleCollapse);
+  top.appendChild(collapseBtn);
 
   const nav = document.createElement("nav");
   nav.className = "side-nav";
@@ -42,16 +58,27 @@ export function renderSidebar(
     btn.type = "button";
     btn.className = active ? "nav-item active" : "nav-item";
     btn.setAttribute("aria-current", active ? "page" : "false");
-    btn.textContent = item.label;
+    btn.setAttribute("aria-label", item.label);
+    btn.title = item.label;
+    btn.appendChild(createIcon(item.icon, 16));
+    if (!collapsed) {
+      const text = document.createElement("span");
+      text.className = "nav-label";
+      text.textContent = item.label;
+      btn.appendChild(text);
+    }
     btn.addEventListener("click", () => callbacks.onSelectTab(item.id));
     nav.appendChild(btn);
   }
 
   const footer = document.createElement("div");
   footer.className = "sidebar-footer";
-  footer.append(buildConnectionChip(status), buildEngineSwitch(status.live_params.enabled, callbacks));
+  footer.append(
+    buildConnectionChip(status, collapsed),
+    buildEngineSwitch(status.live_params.enabled, collapsed, callbacks),
+  );
 
-  container.replaceChildren(brand, nav, footer);
+  container.replaceChildren(top, nav, footer);
 }
 
 export function renderAlertBanner(container: HTMLElement, warning: string | null): void {
@@ -101,9 +128,11 @@ function formatTransportText(connected: boolean, transport: string | null): stri
   return transport ?? "Connected";
 }
 
-function buildConnectionChip(status: StatusSnapshot): HTMLDivElement {
+function buildConnectionChip(status: StatusSnapshot, collapsed: boolean): HTMLDivElement {
+  const text = formatTransportText(status.connected, status.transport);
   const chip = document.createElement("div");
-  chip.className = "conn-chip";
+  chip.className = collapsed ? "conn-chip compact" : "conn-chip";
+  chip.title = text;
 
   const dot = document.createElement("span");
   dot.className = status.connected ? "status-dot ok" : "status-dot off";
@@ -116,23 +145,35 @@ function buildConnectionChip(status: StatusSnapshot): HTMLDivElement {
     chip.appendChild(createIcon("bolt", 14));
   }
 
-  const label = document.createElement("span");
-  label.textContent = formatTransportText(status.connected, status.transport);
-  chip.appendChild(label);
+  if (!collapsed) {
+    const label = document.createElement("span");
+    label.className = "conn-label";
+    label.textContent = text;
+    chip.appendChild(label);
+  }
   return chip;
 }
 
-function buildEngineSwitch(enabled: boolean, callbacks: SidebarCallbacks): HTMLButtonElement {
+function buildEngineSwitch(
+  enabled: boolean,
+  collapsed: boolean,
+  callbacks: SidebarCallbacks,
+): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.className = enabled ? "power-switch active" : "power-switch";
+  const baseClass = enabled ? "power-switch active" : "power-switch";
+  btn.className = collapsed ? `${baseClass} compact` : baseClass;
   btn.setAttribute("role", "switch");
   btn.setAttribute("aria-checked", String(enabled));
   btn.setAttribute("aria-label", enabled ? "Pause haptics engine" : "Enable haptics engine");
+  btn.title = enabled ? "Engine Active" : "Engine Paused";
 
-  const label = document.createElement("span");
-  label.className = "power-label";
-  label.textContent = enabled ? "Active" : "Paused";
+  if (!collapsed) {
+    const label = document.createElement("span");
+    label.className = "power-label";
+    label.textContent = enabled ? "Active" : "Paused";
+    btn.appendChild(label);
+  }
 
   const track = document.createElement("span");
   track.className = "switch-track";
@@ -142,7 +183,7 @@ function buildEngineSwitch(enabled: boolean, callbacks: SidebarCallbacks): HTMLB
   knob.className = "switch-knob";
   track.appendChild(knob);
 
-  btn.append(label, track);
+  btn.appendChild(track);
   btn.addEventListener("click", callbacks.onToggleEngine);
   return btn;
 }

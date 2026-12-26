@@ -47,7 +47,26 @@ mainCol.append(alertEl, stageEl);
 shell.append(sidebarEl, mainCol, toastEl);
 root.appendChild(shell);
 
+const COLLAPSE_KEY = "mx4.sidebarCollapsed";
+
+function readCollapsedPref(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsedPref(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Ignore storage errors in restricted webview contexts.
+  }
+}
+
 let activeTab: NavTab = "response";
+let sidebarCollapsed = readCollapsedPref();
 let status: StatusSnapshot | null = null;
 let profiles: ProfilesSnapshotDto | null = null;
 let audioTargets: AudioTargetsDto | null = null;
@@ -58,6 +77,8 @@ let draggingSlider = false;
 let pendingRender = false;
 let lastSidebarSig = "";
 let lastWarning: string | null | undefined = undefined;
+
+shell.classList.toggle("sidebar-collapsed", sidebarCollapsed);
 
 function clearToast(): void {
   toastEl.textContent = "";
@@ -100,6 +121,13 @@ function applyStatus(next: StatusSnapshot): void {
 
 function toggleEngine(): void {
   guard(api.toggleEngine(), applyStatus);
+}
+
+function toggleSidebarCollapse(): void {
+  sidebarCollapsed = !sidebarCollapsed;
+  writeCollapsedPref(sidebarCollapsed);
+  shell.classList.toggle("sidebar-collapsed", sidebarCollapsed);
+  renderSidebarRegion(true);
 }
 
 function selectTab(nextTab: NavTab): void {
@@ -172,12 +200,13 @@ function renderSidebarRegion(force: boolean): void {
   if (!status) {
     return;
   }
-  const sig = `${status.connected}|${status.transport ?? ""}|${status.live_params.enabled}|${activeTab}`;
+  const sig = `${status.connected}|${status.transport ?? ""}|${status.live_params.enabled}|${activeTab}|${sidebarCollapsed}`;
   if (force || sig !== lastSidebarSig) {
     lastSidebarSig = sig;
-    renderSidebar(sidebarEl, status, activeTab, {
+    renderSidebar(sidebarEl, status, activeTab, sidebarCollapsed, {
       onSelectTab: selectTab,
       onToggleEngine: toggleEngine,
+      onToggleCollapse: toggleSidebarCollapse,
     });
   }
   if (force || status.permission_warning !== lastWarning) {
