@@ -120,7 +120,7 @@ fn map_open_error(err: &HidError) -> HapticError {
 
 #[cfg(target_os = "linux")]
 fn permission_hint(msg: &str) -> String {
-    format!("{msg} (add a udev rule with TAG+=\"uaccess\" for Logitech VID 0x046d on hidraw*)")
+    crate::audio::platform::linux_udev_permission_hint(msg)
 }
 
 #[cfg(target_os = "windows")]
