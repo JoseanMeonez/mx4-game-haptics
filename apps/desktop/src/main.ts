@@ -33,14 +33,17 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-const headerEl = el("section");
+const headerEl = el("header");
 const dspEl = el("section");
 const wfEl = el("section");
-const profileEl = el("section");
-const toastEl = el("div", "badge");
-const leftCol = el("div", "rack-column");
-const grid = el("div", "rack-grid");
-const shell = el("main", "rack-shell");
+const profileEl = el("aside");
+const toastEl = el("div", "toast-pill");
+toastEl.setAttribute("role", "status");
+toastEl.setAttribute("aria-live", "polite");
+
+const leftCol = el("div", "primary-column");
+const grid = el("div", "workspace-grid");
+const shell = el("main", "app-shell");
 leftCol.append(dspEl, wfEl);
 grid.append(leftCol, profileEl);
 shell.append(headerEl, grid, toastEl);
@@ -60,7 +63,6 @@ function clearToast(): void {
 }
 
 function showError(err: unknown): void {
-  toastEl.style.color = "var(--alert-vermilion)";
   toastEl.textContent = err instanceof Error ? err.message : String(err);
 }
 
@@ -197,7 +199,7 @@ function renderProfileRegion(): boolean {
   if (profileDraft.dirty || hasFocused(profileEl, "input, select, textarea")) {
     return true;
   }
-  renderProfileRack(profileEl, profiles, profileDraft, {
+  renderProfileRack(profileEl, profiles, status.active_profile, profileDraft, {
     onModeChange: (mode, selected) => applyProfiles(api.setProfileMode(mode, selected), false),
     onSaveProfile: (profile) => applyProfiles(api.saveProfile(profile), true),
     onDeleteProfile: (name) => applyProfiles(api.deleteProfile(name), true),

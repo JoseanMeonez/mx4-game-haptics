@@ -1,5 +1,11 @@
-import { clampLiveParams, DSP_SLIDER_SPECS, type DspSliderSpec } from "../state";
+import {
+  clampLiveParams,
+  DSP_SLIDER_SPECS,
+  sliderFillPercent,
+  type DspSliderSpec,
+} from "../state";
 import type { AudioTargetDto, AudioTargetsDto, LiveParamsDto } from "../types";
+import { createIcon } from "./icons";
 
 export interface DspRackCallbacks {
   onParamsChange: (next: LiveParamsDto) => void;
@@ -13,27 +19,52 @@ export function renderDspRack(
   audioTargets: AudioTargetsDto,
   callbacks: DspRackCallbacks,
 ): void {
-  container.className = "module";
-  const title = document.createElement("h2");
-  title.className = "module-title";
-  title.textContent = "Audio Source & Live DSP";
-  container.replaceChildren(title);
-  container.appendChild(buildSourceSelect(audioTargets, callbacks));
+  container.className = "glass-panel";
 
+  const head = document.createElement("div");
+  head.className = "panel-head";
+
+  const titleGroup = document.createElement("div");
+  titleGroup.className = "panel-title-group";
+  titleGroup.appendChild(createIcon("sliders", 16));
+  const title = document.createElement("h2");
+  title.className = "panel-title";
+  title.textContent = "Audio & Response";
+  titleGroup.appendChild(title);
+
+  head.append(titleGroup, buildSourcePicker(audioTargets, callbacks));
+
+  const stack = document.createElement("div");
+  stack.className = "slider-stack";
   const current = { ...params };
   for (const spec of DSP_SLIDER_SPECS) {
-    container.appendChild(buildSlider(spec, current, callbacks.onParamsChange));
+    stack.appendChild(buildSlider(spec, current, callbacks.onParamsChange));
   }
+
+  container.replaceChildren(head);
+  if (!audioTargets.process_selection_supported) {
+    const note = document.createElement("p");
+    note.className = "helper-note";
+    note.textContent = "Per-app capture unavailable on this OS — listening to system output.";
+    container.appendChild(note);
+  }
+  container.appendChild(stack);
 }
 
-function buildSourceSelect(
+function buildSourcePicker(
   audioTargets: AudioTargetsDto,
   callbacks: DspRackCallbacks,
 ): HTMLDivElement {
-  const sourceWrap = document.createElement("div");
-  sourceWrap.className = "control-row";
+  const picker = document.createElement("div");
+  picker.className = "source-picker";
+
+  const selectWrap = document.createElement("div");
+  selectWrap.className = "select-wrap compact";
+
   const select = document.createElement("select");
-  select.add(new Option("System Output Loopback", "system"));
+  select.id = "audio-source-select";
+  select.setAttribute("aria-label", "Audio source");
+  select.add(new Option("System Output", "system"));
 
   const running = new Set(audioTargets.processes);
   const options = [...audioTargets.processes];
@@ -42,8 +73,8 @@ function buildSourceSelect(
     options.push(active.executable);
   }
   for (const executable of options) {
-    const suffix = running.has(executable) ? "" : " (not running)";
-    select.add(new Option(`Process: ${executable}${suffix}`, `proc:${executable}`));
+    const suffix = running.has(executable) ? "" : " (offline)";
+    select.add(new Option(`${executable}${suffix}`, `proc:${executable}`));
   }
   select.value = active.kind === "process" ? `proc:${active.executable}` : "system";
   select.addEventListener("change", () => {
@@ -55,24 +86,19 @@ function buildSourceSelect(
     );
   });
 
-  const row = document.createElement("div");
-  row.className = "inline-row";
-  row.appendChild(select);
+  selectWrap.append(select, createIcon("chevron", 14));
+
   const refresh = document.createElement("button");
   refresh.type = "button";
-  refresh.className = "btn";
-  refresh.textContent = "Refresh";
+  refresh.className = "icon-btn";
+  refresh.setAttribute("aria-label", "Refresh running applications");
+  refresh.title = "Refresh running applications";
   refresh.disabled = !audioTargets.process_selection_supported;
+  refresh.appendChild(createIcon("refresh", 14));
   refresh.addEventListener("click", callbacks.onRefreshProcesses);
-  row.appendChild(refresh);
-  sourceWrap.appendChild(row);
-  if (!audioTargets.process_selection_supported) {
-    const note = document.createElement("span");
-    note.className = "badge";
-    note.textContent = "Per-process capture unavailable on this OS — using system output.";
-    sourceWrap.appendChild(note);
-  }
-  return sourceWrap;
+
+  picker.append(selectWrap, refresh);
+  return picker;
 }
 
 function buildSlider(
@@ -80,29 +106,43 @@ function buildSlider(
   current: LiveParamsDto,
   onParamsChange: (next: LiveParamsDto) => void,
 ): HTMLDivElement {
-  const control = document.createElement("div");
-  control.className = "control-row";
-  const head = document.createElement("div");
-  head.className = "control-label";
-  const label = document.createElement("span");
+  const row = document.createElement("div");
+  row.className = "slider-row";
+  const inputId = `dsp-${spec.key}`;
+
+  const top = document.createElement("div");
+  top.className = "slider-head";
+
+  const label = document.createElement("label");
+  label.className = "slider-label";
+  label.htmlFor = inputId;
   label.textContent = spec.label;
-  const readout = document.createElement("span");
-  readout.className = "control-val";
+
+  const readout = document.createElement("output");
+  readout.className = "slider-value";
+  readout.htmlFor = inputId;
   readout.textContent = spec.format(current[spec.key]);
-  head.append(label, readout);
+
+  top.append(label, readout);
 
   const input = document.createElement("input");
+  input.id = inputId;
   input.type = "range";
+  input.className = "liquid-range";
   input.min = String(spec.min);
   input.max = String(spec.max);
   input.step = String(spec.step);
   input.value = String(current[spec.key]);
+  input.style.setProperty("--fill", `${sliderFillPercent(current[spec.key], spec.min, spec.max)}%`);
+
   input.addEventListener("input", () => {
     const nextValue = Number(input.value);
     current[spec.key] = nextValue;
     readout.textContent = spec.format(nextValue);
+    input.style.setProperty("--fill", `${sliderFillPercent(nextValue, spec.min, spec.max)}%`);
     onParamsChange(clampLiveParams({ ...current }));
   });
-  control.append(head, input);
-  return control;
+
+  row.append(top, input);
+  return row;
 }

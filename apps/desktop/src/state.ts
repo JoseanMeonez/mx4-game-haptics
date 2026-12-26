@@ -106,6 +106,29 @@ export function formatWaveformHex(id: number): string {
   return `0x${Math.max(0, Math.min(255, Math.round(id))).toString(16).padStart(2, "0")}`;
 }
 
+export function sliderFillPercent(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+    return 0;
+  }
+  const ratio = (value - min) / (max - min);
+  return Math.round(Math.min(100, Math.max(0, ratio * 100)) * 10) / 10;
+}
+
+export function waveformRoleBadge(id: number, params: LiveParamsDto): "L" | "H" | "L·H" | null {
+  const isLight = params.light_waveform_id === id;
+  const isHeavy = params.heavy_waveform_id === id;
+  if (isLight && isHeavy) {
+    return "L·H";
+  }
+  if (isLight) {
+    return "L";
+  }
+  if (isHeavy) {
+    return "H";
+  }
+  return null;
+}
+
 export function formatConnectionLabel(connected: boolean, transport: string | null): string {
   if (!connected) {
     return "Disconnected";

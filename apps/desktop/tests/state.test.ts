@@ -10,8 +10,10 @@ import {
   formatWaveformHex,
   parseExecutableList,
   shouldAcceptParamsReply,
+  sliderFillPercent,
   syncDraftFromSnapshots,
   validateProfileDraft,
+  waveformRoleBadge,
 } from "../src/state";
 import type { ProfileDraft } from "../src/state";
 import type { LiveParamsDto, ProfilesSnapshotDto } from "../src/types";
@@ -145,5 +147,18 @@ describe("desktop pure state helpers", () => {
     expect(options.map((option) => option.id)).toEqual([0, 1, 4, 9]);
     expect(options.find((option) => option.id === 9)?.supported).toBe(false);
     expect(options.find((option) => option.id === 1)?.supported).toBe(true);
+  });
+
+  it("computes slider fill percentages and waveform role badges cleanly", () => {
+    expect(sliderFillPercent(30, 30, 160)).toBe(0);
+    expect(sliderFillPercent(160, 30, 160)).toBe(100);
+    expect(sliderFillPercent(95, 30, 160)).toBe(50);
+    expect(sliderFillPercent(Number.NaN, 0, 100)).toBe(0);
+    expect(sliderFillPercent(50, 100, 100)).toBe(0);
+
+    expect(waveformRoleBadge(4, BASE_DSP)).toBe("L");
+    expect(waveformRoleBadge(1, BASE_DSP)).toBe("H");
+    expect(waveformRoleBadge(2, BASE_DSP)).toBeNull();
+    expect(waveformRoleBadge(4, { ...BASE_DSP, heavy_waveform_id: 4 })).toBe("L·H");
   });
 });
