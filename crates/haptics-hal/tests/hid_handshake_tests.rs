@@ -151,3 +151,16 @@ fn backoff_schedule_steps_1s_2s_5s_and_resets() {
     backoff.reset();
     assert_eq!(backoff.next_delay_ms(), 1_000);
 }
+
+#[test]
+fn discovery_filters_logitech_hidpp_usage_pages_and_classifies_transport() {
+    use haptics_hal::hid::{classify_transport, is_hidpp_candidate};
+
+    assert!(is_hidpp_candidate(0x046d, 0xff00));
+    assert!(is_hidpp_candidate(0x046d, 0xff43));
+    assert!(!is_hidpp_candidate(0x046d, 0x0001));
+    assert!(!is_hidpp_candidate(0x1234, 0xff00));
+
+    assert_eq!(classify_transport(0xc548), TransportKind::LogiBolt);
+    assert_eq!(classify_transport(0xb042), TransportKind::BluetoothLe);
+}
