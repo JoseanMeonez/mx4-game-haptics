@@ -30,6 +30,10 @@ pub struct CoreAudioTapSource {
     context: Option<NonNull<IoProcContext>>,
 }
 
+// SAFETY: `CoreAudioTapSource` exclusively owns its `IoProcContext` allocation (`IoProcContext`
+// is `Send`) and only reclaims it after `CoreAudioTapHandle` stops and destroys the IOProc.
+unsafe impl Send for CoreAudioTapSource {}
+
 impl CoreAudioTapSource {
     #[must_use]
     pub fn new(producer: AudioProducer) -> Self {
