@@ -6,6 +6,34 @@ No Logi Options+ and no Logi Actions SDK required.
 
 > **Unofficial community project.** This project is not affiliated with, endorsed by, or sponsored by Logitech. "Logitech", "MX Master", "Logi Bolt", and related marks belong to their respective owners. Use at your own risk.
 
+## Easy Install (No Coding Required)
+
+Download the latest build from **[GitHub Releases](https://github.com/JoseanMeonez/mx4-game-haptics/releases)**:
+
+### Windows 10 / 11
+
+1. Download **one** of these files:
+   - **Installer (easiest):** `MX4.Game.Haptics_<version>_x64-setup.exe` (or `.msi`) — double-click to install.
+   - **Portable executable (no install):** `mx4-desktop-<version>-windows-x64-portable.zip` — extract and double-click `mx4-desktop.exe`.
+2. Open **MX4 Game Haptics** — it starts quietly in your **System Tray** (bottom-right taskbar arrow `^`). Click the tray icon to open the control panel.
+3. Keep **System Output** selected (or pick a specific game `.exe`), leave the switch **Active**, and play. You can close the window with `X` — haptics keep running in the background.
+
+### Linux (PipeWire)
+
+1. Download `MX4.Game.Haptics_<version>_amd64.AppImage` (mark executable with `chmod +x` and run) or install `MX4.Game.Haptics_<version>_amd64.deb` (`sudo apt install ./MX4.Game.Haptics_*.deb`).
+2. Allow mouse access once (then replug your mouse or sign out/in):
+
+```sh
+echo 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"' \
+  | sudo tee /etc/udev/rules.d/70-logitech-mx4.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+### macOS 14.2+
+
+1. Download `MX4.Game.Haptics_<version>_aarch64.dmg` and drag **MX4 Game Haptics** into **Applications**.
+2. First launch: right-click → **Open** (the community build is unsigned), then allow **Screen & System Audio Recording** in **System Settings → Privacy & Security**.
+
 ## How It Works
 
 ```mermaid
@@ -168,7 +196,7 @@ Profiles and the active audio target are stored in the OS configuration director
 
 Prebuilt artifacts are attached to [GitHub Releases](https://github.com/JoseanMeonez/mx4-game-haptics/releases):
 
-- **Windows**: `.msi` installer and NSIS `-setup.exe`
+- **Windows**: `.msi` installer, NSIS `-setup.exe`, and portable `mx4-desktop-<version>-windows-x64-portable.zip` (ready-to-run `mx4-desktop.exe`)
 - **Linux**: `.deb` package and `.AppImage`
 - **macOS**: `.dmg` (unsigned build; allow it via right-click **Open** or System Settings if Gatekeeper blocks it)
 - **`haptics-cli`**: per-OS/architecture `.zip` (Windows) or `.tar.gz` (Linux/macOS)

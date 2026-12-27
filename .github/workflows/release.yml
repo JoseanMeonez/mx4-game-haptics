@@ -92,6 +92,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
           Copy-Item "target/release/haptics-cli.exe" $cliDir
           Compress-Archive -Path (Join-Path $cliDir "*") -DestinationPath "artifacts/haptics-cli-$env:VERSION-windows-$arch.zip" -Force
+          $portableDir = Join-Path $env:RUNNER_TEMP "mx4-desktop-$env:VERSION-windows-$arch-portable"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item "target/release/mx4-desktop.exe" $portableDir
+          if (Test-Path "target/release/WebView2Loader.dll") {
+            Copy-Item "target/release/WebView2Loader.dll" $portableDir
+          }
+          Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath "artifacts/mx4-desktop-$env:VERSION-windows-$arch-portable.zip" -Force
           Copy-Item "target/release/bundle/nsis/*.exe" artifacts
           Copy-Item "target/release/bundle/msi/*.msi" artifacts
       - name: Package artifacts (Linux / macOS)
