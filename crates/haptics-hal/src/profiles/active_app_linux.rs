@@ -49,7 +49,8 @@ fn active_x11_pid() -> Option<u32> {
         .ok()?
         .reply()
         .ok()?;
-    pid_reply.value32()?.next().filter(|&pid| pid != 0)
+    let pid = pid_reply.value32()?.next().filter(|&pid| pid != 0);
+    pid
 }
 
 fn proc_executable(pid: u32) -> Option<String> {
