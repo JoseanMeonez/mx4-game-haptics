@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `haptics-cli` diagnostics: `probe`, `play`, `bench`, `listen`, `profiles`, and `active-app` commands.
 - Tauri v2 tray-first desktop app with an on-demand control window, live DSP controls, waveform audition, audio source selection, and per-game profiles.
 - Default tuning: 130 Hz low-pass, 0.02 onset threshold, 1.75x heavy multiplier, 40 ms cooldown, 80% hardware intensity, waveforms 4 (light) and 1 (heavy).
-- Open-source project files: MIT license, README, contributing guide, security policy, issue/PR templates, CI, and draft release workflow.
+- Open-source project files: GNU GPLv3 license, README, contributing guide, security policy, issue/PR templates, CI, and draft release workflow.
 
 [Unreleased]: https://github.com/JoseanMeonez/mx4-game-haptics/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/JoseanMeonez/mx4-game-haptics/releases/tag/v0.1.0

@@ -144,4 +144,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build, style, and test rules, and [SE
 
 ## License
 
-[MIT](LICENSE) © 2026 JoseanMeonez
+[GNU GPLv3](LICENSE) © 2026 JoseanMeonez

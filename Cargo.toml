@@ -5,7 +5,7 @@ members = ["crates/haptics-core", "crates/haptics-hal", "crates/haptics-cli", "a
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "GPL-3.0-only"
 repository = "https://github.com/JoseanMeonez/mx4-game-haptics"
 homepage = "https://github.com/JoseanMeonez/mx4-game-haptics#readme"
 description = "Ultra-low-latency audio-to-haptics engine and tray app for the Logitech MX Master 4 over raw HID++ 2.0."
