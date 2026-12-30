@@ -85,6 +85,7 @@ pub struct LiveParamsDto {
     pub sustain_min_ratio: f32,
     pub tail_sustain_ratio: f32,
     pub tail_hold_ms: u32,
+    pub sustain_lockout_ms: u32,
 }
 
 impl Default for LiveParamsDto {
@@ -113,6 +114,7 @@ impl From<DspParams> for LiveParamsDto {
             sustain_min_ratio: c.sustain_min_ratio,
             tail_sustain_ratio: c.tail_sustain_ratio,
             tail_hold_ms: c.tail_hold_ms,
+            sustain_lockout_ms: c.sustain_lockout_ms,
         }
     }
 }
@@ -138,6 +140,7 @@ impl LiveParamsDto {
                 sustain_min_ratio: self.sustain_min_ratio,
                 tail_sustain_ratio: self.tail_sustain_ratio,
                 tail_hold_ms: self.tail_hold_ms,
+                sustain_lockout_ms: self.sustain_lockout_ms,
             },
         }
         .clamped()

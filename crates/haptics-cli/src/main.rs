@@ -83,6 +83,8 @@ fn parse_character(args: &[String]) -> Result<CharacterParams, String> {
         tail_sustain_ratio: parse_flag(args, "--tail-ratio")?
             .unwrap_or(defaults.tail_sustain_ratio),
         tail_hold_ms: parse_flag(args, "--tail-ms")?.unwrap_or(defaults.tail_hold_ms),
+        sustain_lockout_ms: parse_flag(args, "--sustain-lockout")?
+            .unwrap_or(defaults.sustain_lockout_ms),
     })
 }
 
@@ -113,6 +115,6 @@ fn print_usage() {
         "  haptics-cli listen [--process <exe>] [--lowpass <hz>] [--threshold <f32>] [--cooldown <ms>] [--intensity <0..100>] [--duration-secs <n>] [--auto-profile] [--profiles-file <file>]"
     );
     println!(
-        "     [--character] [--sharp-id <u8>] [--damp-id <u8>] [--sustained-id <u8>] [--sharp-max <0..1>] [--sustain-min <0..1>] [--tail-ratio <0..1>] [--tail-ms <ms>]"
+        "     [--character] [--sharp-id <u8>] [--damp-id <u8>] [--sustained-id <u8>] [--sharp-max <0..1>] [--sustain-min <0..1>] [--tail-ratio <0..1>] [--tail-ms <ms>] [--sustain-lockout <ms>]"
     );
 }

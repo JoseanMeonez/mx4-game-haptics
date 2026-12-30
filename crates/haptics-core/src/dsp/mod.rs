@@ -6,7 +6,7 @@ use crate::config::DspParams;
 use crate::dsp::biquad::BiquadLowPass;
 use crate::dsp::character::{choose_event, BlockFeatures, TailState};
 use crate::dsp::onset::OnsetDetector;
-use crate::ports::HapticEvent;
+use crate::ports::{HapticEvent, ImpactLevel};
 
 /// O(1)-per-sample audio-to-haptic processor with low-pass filtering, onset detection,
 /// character classification, sustain tails, and cooldown gating.
@@ -15,6 +15,7 @@ pub struct DspProcessor {
     lowpass: BiquadLowPass,
     onset: OnsetDetector,
     last_trigger_ms: Option<u64>,
+    last_sustained_ms: Option<u64>,
     tail: TailState,
 }
 
@@ -25,6 +26,7 @@ impl DspProcessor {
             lowpass: BiquadLowPass::new(sample_rate, 120.0),
             onset: OnsetDetector::new(sample_rate),
             last_trigger_ms: None,
+            last_sustained_ms: None,
             tail: TailState::default(),
         }
     }
@@ -42,8 +44,14 @@ impl DspProcessor {
             return None;
         }
         if features.peak_onset >= params.threshold && !self.in_cooldown(now_ms, params) {
-            self.last_trigger_ms = Some(now_ms);
             let event = choose_event(features, params);
+            if event.level == ImpactLevel::Sustained && self.sustained_locked(now_ms, params) {
+                return None;
+            }
+            self.last_trigger_ms = Some(now_ms);
+            if event.level == ImpactLevel::Sustained {
+                self.last_sustained_ms = Some(now_ms);
+            }
             self.tail
                 .on_trigger(now_ms, event.level, &params.character, features.fast_peak);
             return Some(event);
@@ -61,7 +69,15 @@ impl DspProcessor {
         self.lowpass.reset();
         self.onset.reset();
         self.last_trigger_ms = None;
+        self.last_sustained_ms = None;
         self.tail.reset();
+    }
+
+    fn sustained_locked(&self, now_ms: u64, params: &DspParams) -> bool {
+        let Some(last) = self.last_sustained_ms else {
+            return false;
+        };
+        now_ms.saturating_sub(last) < u64::from(params.character.sustain_lockout_ms)
     }
 
     fn measure_block(&mut self, samples: &[f32]) -> BlockFeatures {

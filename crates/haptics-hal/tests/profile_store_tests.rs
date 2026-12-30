@@ -135,6 +135,7 @@ sharp_max_ratio = 0.25
 sustain_min_ratio = 0.55
 tail_sustain_ratio = 0.7
 tail_hold_ms = 40
+sustain_lockout_ms = 400
 "#;
     let col = parse_profiles_toml(raw).expect("parse character params");
     let dsp = &col.find_profile("default").expect("default").dsp;
@@ -146,6 +147,7 @@ tail_hold_ms = 40
     assert!((dsp.character.sustain_min_ratio - 0.55).abs() < f32::EPSILON);
     assert!((dsp.character.tail_sustain_ratio - 0.7).abs() < f32::EPSILON);
     assert_eq!(dsp.character.tail_hold_ms, 40);
+    assert_eq!(dsp.character.sustain_lockout_ms, 400);
 
     let serialized = serialize_profiles_toml(&col).expect("serialize");
     let round = parse_profiles_toml(&serialized).expect("reparse");

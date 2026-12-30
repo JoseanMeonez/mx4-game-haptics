@@ -45,6 +45,7 @@ struct ProfileEntryDto {
     sustain_min_ratio: f32,
     tail_sustain_ratio: f32,
     tail_hold_ms: u32,
+    sustain_lockout_ms: u32,
 }
 
 impl Default for ProfileEntryDto {
@@ -69,6 +70,7 @@ impl Default for ProfileEntryDto {
             sustain_min_ratio: c.sustain_min_ratio,
             tail_sustain_ratio: c.tail_sustain_ratio,
             tail_hold_ms: c.tail_hold_ms,
+            sustain_lockout_ms: c.sustain_lockout_ms,
         }
     }
 }
@@ -180,6 +182,7 @@ fn entry_to_domain(name: String, e: ProfileEntryDto) -> HapticProfile {
                 sustain_min_ratio: e.sustain_min_ratio,
                 tail_sustain_ratio: e.tail_sustain_ratio,
                 tail_hold_ms: e.tail_hold_ms,
+                sustain_lockout_ms: e.sustain_lockout_ms,
             },
         }
         .clamped(),
@@ -207,6 +210,7 @@ fn domain_to_entry(profile: HapticProfile) -> ProfileEntryDto {
         sustain_min_ratio: c.sustain_min_ratio,
         tail_sustain_ratio: c.tail_sustain_ratio,
         tail_hold_ms: c.tail_hold_ms,
+        sustain_lockout_ms: c.sustain_lockout_ms,
     }
 }
 

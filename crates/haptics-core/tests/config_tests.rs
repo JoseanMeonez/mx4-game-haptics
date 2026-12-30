@@ -72,6 +72,7 @@ fn character_params_clamp_ratios_and_hold_bounds() {
         sustain_min_ratio: 5.0,
         tail_sustain_ratio: -1.0,
         tail_hold_ms: 9_999,
+        sustain_lockout_ms: 9_999,
         ..CharacterParams::default()
     };
     let clamped = c.clamped();
@@ -79,6 +80,7 @@ fn character_params_clamp_ratios_and_hold_bounds() {
     assert_eq!(clamped.sustain_min_ratio, 1.0);
     assert_eq!(clamped.tail_sustain_ratio, 0.0);
     assert_eq!(clamped.tail_hold_ms, 250);
+    assert_eq!(clamped.sustain_lockout_ms, 2_000);
     let low = CharacterParams {
         tail_hold_ms: 1,
         ..CharacterParams::default()

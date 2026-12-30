@@ -26,6 +26,8 @@ pub const DEFAULT_TAIL_SUSTAIN_RATIO: f32 = 0.60;
 pub const MIN_TAIL_HOLD_MS: u32 = 5;
 pub const MAX_TAIL_HOLD_MS: u32 = 250;
 pub const DEFAULT_TAIL_HOLD_MS: u32 = 35;
+pub const MAX_SUSTAIN_LOCKOUT_MS: u32 = 2_000;
+pub const DEFAULT_SUSTAIN_LOCKOUT_MS: u32 = 300;
 
 /// Causal character-classification parameters: waveform IDs per attack class and
 /// thresholds over the slow/fast envelope ratio (0 = sudden, 1 = fully sustained).
@@ -39,6 +41,7 @@ pub struct CharacterParams {
     pub sustain_min_ratio: f32,
     pub tail_sustain_ratio: f32,
     pub tail_hold_ms: u32,
+    pub sustain_lockout_ms: u32,
 }
 
 impl Default for CharacterParams {
@@ -52,6 +55,7 @@ impl Default for CharacterParams {
             sustain_min_ratio: DEFAULT_SUSTAIN_MIN_RATIO,
             tail_sustain_ratio: DEFAULT_TAIL_SUSTAIN_RATIO,
             tail_hold_ms: DEFAULT_TAIL_HOLD_MS,
+            sustain_lockout_ms: DEFAULT_SUSTAIN_LOCKOUT_MS,
         }
     }
 }
@@ -78,6 +82,7 @@ impl CharacterParams {
                 DEFAULT_TAIL_SUSTAIN_RATIO,
             ),
             tail_hold_ms: self.tail_hold_ms.clamp(MIN_TAIL_HOLD_MS, MAX_TAIL_HOLD_MS),
+            sustain_lockout_ms: self.sustain_lockout_ms.min(MAX_SUSTAIN_LOCKOUT_MS),
         }
     }
 }
@@ -249,6 +254,7 @@ struct AtomicCharacter {
     sustain_min_ratio_bits: AtomicU32,
     tail_sustain_ratio_bits: AtomicU32,
     tail_hold_ms: AtomicU32,
+    sustain_lockout_ms: AtomicU32,
 }
 
 impl AtomicCharacter {
@@ -262,6 +268,7 @@ impl AtomicCharacter {
             sustain_min_ratio_bits: AtomicU32::new(c.sustain_min_ratio.to_bits()),
             tail_sustain_ratio_bits: AtomicU32::new(c.tail_sustain_ratio.to_bits()),
             tail_hold_ms: AtomicU32::new(c.tail_hold_ms),
+            sustain_lockout_ms: AtomicU32::new(c.sustain_lockout_ms),
         }
     }
 
@@ -281,6 +288,8 @@ impl AtomicCharacter {
         self.tail_sustain_ratio_bits
             .store(c.tail_sustain_ratio.to_bits(), Ordering::Relaxed);
         self.tail_hold_ms.store(c.tail_hold_ms, Ordering::Relaxed);
+        self.sustain_lockout_ms
+            .store(c.sustain_lockout_ms, Ordering::Relaxed);
     }
 
     fn snapshot(&self) -> CharacterParams {
@@ -295,6 +304,7 @@ impl AtomicCharacter {
                 self.tail_sustain_ratio_bits.load(Ordering::Relaxed),
             ),
             tail_hold_ms: self.tail_hold_ms.load(Ordering::Relaxed),
+            sustain_lockout_ms: self.sustain_lockout_ms.load(Ordering::Relaxed),
         }
     }
 }

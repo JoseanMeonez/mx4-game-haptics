@@ -127,6 +127,28 @@ fn sustained_tone_emits_sharp_head_then_tail_then_sustained() {
 }
 
 #[test]
+fn sustained_lockout_suppresses_repeated_sustained_events() {
+    let params = character_params();
+    let mut proc = DspProcessor::new(SAMPLE_RATE);
+    let events = collect_events(&mut proc, &params, 113, burst(0.5, 300, 80.0));
+    let sustained = events
+        .iter()
+        .filter(|(_, ev)| ev.level == ImpactLevel::Sustained)
+        .count();
+    assert_eq!(sustained, 1, "got {events:?}");
+
+    let mut unlocked = character_params();
+    unlocked.character.sustain_lockout_ms = 0;
+    let mut unlocked_proc = DspProcessor::new(SAMPLE_RATE);
+    let unlocked_events = collect_events(&mut unlocked_proc, &unlocked, 113, burst(0.5, 300, 80.0));
+    let unlocked_sustained = unlocked_events
+        .iter()
+        .filter(|(_, ev)| ev.level == ImpactLevel::Sustained)
+        .count();
+    assert!(unlocked_sustained > 1, "got {unlocked_events:?}");
+}
+
+#[test]
 fn short_burst_does_not_fire_tail() {
     let params = character_params();
     let mut proc = DspProcessor::new(SAMPLE_RATE);
