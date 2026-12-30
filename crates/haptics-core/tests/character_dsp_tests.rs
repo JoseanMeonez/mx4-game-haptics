@@ -87,7 +87,7 @@ fn gradual_swell_triggers_sustained_waveform() {
 fn quiet_burst_triggers_light_waveform() {
     let params = character_params();
     let mut proc = DspProcessor::new(SAMPLE_RATE);
-    let events = collect_events(&mut proc, &params, 12, burst(0.10, 40, 80.0));
+    let events = collect_events(&mut proc, &params, 12, burst(0.15, 40, 80.0));
     assert!(!events.is_empty());
     assert_eq!(events[0].1.level, ImpactLevel::Light);
     assert_eq!(events[0].1.waveform_id, params.light_waveform_id);
@@ -100,9 +100,9 @@ fn mid_attack_thud_triggers_damp_waveform() {
     let thud = |idx: usize| {
         let t = idx as f32 / SAMPLE_RATE;
         if t < 0.05 {
-            (t / 0.05) * (TAU * 80.0 * t).sin()
+            1.5 * (t / 0.05) * (TAU * 80.0 * t).sin()
         } else {
-            (-(t - 0.05) / 0.08).exp() * (TAU * 80.0 * t).sin()
+            1.5 * (-(t - 0.05) / 0.08).exp() * (TAU * 80.0 * t).sin()
         }
     };
     let events = collect_events(&mut proc, &params, 20, thud);

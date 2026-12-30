@@ -54,7 +54,7 @@ fn moderate_burst_triggers_light_and_strong_burst_triggers_heavy() {
     let mut light_proc = DspProcessor::new(SAMPLE_RATE);
     let light_events = collect_events(&mut light_proc, &params, 8, |idx| {
         if idx < 720 {
-            0.10 * (TAU * 80.0 * idx as f32 / SAMPLE_RATE).sin()
+            0.15 * (TAU * 80.0 * idx as f32 / SAMPLE_RATE).sin()
         } else {
             0.0
         }

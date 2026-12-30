@@ -209,7 +209,7 @@ Pushing a `vX.Y.Z` tag (or manually running the **Release** workflow) builds all
 | Parameter | Default | Range |
 | :--- | :---: | :---: |
 | Low-pass cutoff | **130 Hz** | 30–160 Hz |
-| Onset threshold | **0.02** | 0.001–1.0 |
+| Onset threshold | **0.03** | 0.001–1.0 |
 | Heavy impact multiplier | **1.75x** | 1.0–10.0x |
 | Cooldown | **40 ms** | 16–500 ms |
 | Hardware intensity | **80%** | 0–100% |
