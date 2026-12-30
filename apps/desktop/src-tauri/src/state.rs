@@ -1,4 +1,6 @@
-use haptics_core::config::{DspParams, HapticProfile, ProfileCollection, ProfileMode};
+use haptics_core::config::{
+    CharacterParams, DspParams, HapticProfile, ProfileCollection, ProfileMode,
+};
 use haptics_core::ports::{AudioTarget, ConnectionState, TransportKind};
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +67,7 @@ impl TryFrom<AudioTargetDto> for AudioTarget {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LiveParamsDto {
     pub enabled: bool,
     pub lowpass_hz: f32,
@@ -74,10 +77,25 @@ pub struct LiveParamsDto {
     pub intensity: u8,
     pub light_waveform_id: u8,
     pub heavy_waveform_id: u8,
+    pub character_enabled: bool,
+    pub sharp_waveform_id: u8,
+    pub damp_waveform_id: u8,
+    pub sustained_waveform_id: u8,
+    pub sharp_max_ratio: f32,
+    pub sustain_min_ratio: f32,
+    pub tail_sustain_ratio: f32,
+    pub tail_hold_ms: u32,
+}
+
+impl Default for LiveParamsDto {
+    fn default() -> Self {
+        Self::from(DspParams::default())
+    }
 }
 
 impl From<DspParams> for LiveParamsDto {
     fn from(p: DspParams) -> Self {
+        let c = p.character;
         Self {
             enabled: p.enabled,
             lowpass_hz: p.lowpass_hz,
@@ -87,6 +105,14 @@ impl From<DspParams> for LiveParamsDto {
             intensity: p.intensity,
             light_waveform_id: p.light_waveform_id,
             heavy_waveform_id: p.heavy_waveform_id,
+            character_enabled: c.enabled,
+            sharp_waveform_id: c.sharp_waveform_id,
+            damp_waveform_id: c.damp_waveform_id,
+            sustained_waveform_id: c.sustained_waveform_id,
+            sharp_max_ratio: c.sharp_max_ratio,
+            sustain_min_ratio: c.sustain_min_ratio,
+            tail_sustain_ratio: c.tail_sustain_ratio,
+            tail_hold_ms: c.tail_hold_ms,
         }
     }
 }
@@ -103,6 +129,16 @@ impl LiveParamsDto {
             intensity: self.intensity,
             light_waveform_id: self.light_waveform_id,
             heavy_waveform_id: self.heavy_waveform_id,
+            character: CharacterParams {
+                enabled: self.character_enabled,
+                sharp_waveform_id: self.sharp_waveform_id,
+                damp_waveform_id: self.damp_waveform_id,
+                sustained_waveform_id: self.sustained_waveform_id,
+                sharp_max_ratio: self.sharp_max_ratio,
+                sustain_min_ratio: self.sustain_min_ratio,
+                tail_sustain_ratio: self.tail_sustain_ratio,
+                tail_hold_ms: self.tail_hold_ms,
+            },
         }
         .clamped()
     }

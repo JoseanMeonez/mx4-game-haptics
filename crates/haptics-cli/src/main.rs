@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use commands::{run_active_app, run_bench, run_play, run_probe, run_profiles};
+use haptics_core::config::CharacterParams;
 use listen::{run_listen, ListenOptions};
 
 fn main() -> ExitCode {
@@ -64,8 +65,25 @@ fn parse_and_listen(args: &[String]) -> Result<(), String> {
         duration_secs: parse_flag(args, "--duration-secs")?,
         auto_profile: has_flag(args, "--auto-profile"),
         profiles_file: flag_value(args, "--profiles-file").map(PathBuf::from),
+        character: parse_character(args)?,
     };
     run_listen(opts).map_err(|e| e.to_string())
+}
+
+fn parse_character(args: &[String]) -> Result<CharacterParams, String> {
+    let defaults = CharacterParams::default();
+    Ok(CharacterParams {
+        enabled: has_flag(args, "--character"),
+        sharp_waveform_id: parse_flag(args, "--sharp-id")?.unwrap_or(defaults.sharp_waveform_id),
+        damp_waveform_id: parse_flag(args, "--damp-id")?.unwrap_or(defaults.damp_waveform_id),
+        sustained_waveform_id: parse_flag(args, "--sustained-id")?
+            .unwrap_or(defaults.sustained_waveform_id),
+        sharp_max_ratio: parse_flag(args, "--sharp-max")?.unwrap_or(defaults.sharp_max_ratio),
+        sustain_min_ratio: parse_flag(args, "--sustain-min")?.unwrap_or(defaults.sustain_min_ratio),
+        tail_sustain_ratio: parse_flag(args, "--tail-ratio")?
+            .unwrap_or(defaults.tail_sustain_ratio),
+        tail_hold_ms: parse_flag(args, "--tail-ms")?.unwrap_or(defaults.tail_hold_ms),
+    })
 }
 
 fn parse_flag<T: std::str::FromStr>(args: &[String], flag: &str) -> Result<Option<T>, String> {
@@ -93,5 +111,8 @@ fn print_usage() {
     println!("  haptics-cli active-app");
     println!(
         "  haptics-cli listen [--process <exe>] [--lowpass <hz>] [--threshold <f32>] [--cooldown <ms>] [--intensity <0..100>] [--duration-secs <n>] [--auto-profile] [--profiles-file <file>]"
+    );
+    println!(
+        "     [--character] [--sharp-id <u8>] [--damp-id <u8>] [--sustained-id <u8>] [--sharp-max <0..1>] [--sustain-min <0..1>] [--tail-ratio <0..1>] [--tail-ms <ms>]"
     );
 }

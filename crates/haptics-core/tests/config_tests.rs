@@ -1,4 +1,4 @@
-use haptics_core::config::{AtomicConfig, DspParams};
+use haptics_core::config::{AtomicConfig, CharacterParams, DspParams};
 
 #[test]
 fn default_params_match_spec_baseline() {
@@ -24,6 +24,7 @@ fn clamped_bounds_enforce_valid_ranges() {
         intensity: 0,
         light_waveform_id: 4,
         heavy_waveform_id: 1,
+        character: Default::default(),
     }
     .clamped();
     assert_eq!(extreme_low.lowpass_hz, 30.0);
@@ -40,6 +41,7 @@ fn clamped_bounds_enforce_valid_ranges() {
         intensity: 200,
         light_waveform_id: 4,
         heavy_waveform_id: 1,
+        character: Default::default(),
     }
     .clamped();
     assert_eq!(extreme_high.lowpass_hz, 160.0);
@@ -61,6 +63,28 @@ fn clamped_bounds_guard_nan() {
     assert_eq!(nan_params.lowpass_hz, 130.0);
     assert_eq!(nan_params.threshold, 0.02);
     assert_eq!(nan_params.heavy_threshold_multiplier, 1.75);
+}
+
+#[test]
+fn character_params_clamp_ratios_and_hold_bounds() {
+    let c = CharacterParams {
+        sharp_max_ratio: f32::NAN,
+        sustain_min_ratio: 5.0,
+        tail_sustain_ratio: -1.0,
+        tail_hold_ms: 9_999,
+        ..CharacterParams::default()
+    };
+    let clamped = c.clamped();
+    assert_eq!(clamped.sharp_max_ratio, 0.30);
+    assert_eq!(clamped.sustain_min_ratio, 1.0);
+    assert_eq!(clamped.tail_sustain_ratio, 0.0);
+    assert_eq!(clamped.tail_hold_ms, 250);
+    let low = CharacterParams {
+        tail_hold_ms: 1,
+        ..CharacterParams::default()
+    }
+    .clamped();
+    assert_eq!(low.tail_hold_ms, 5);
 }
 
 #[test]

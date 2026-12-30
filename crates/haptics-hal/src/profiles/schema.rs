@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use haptics_core::config::{DspParams, HapticProfile, ProfileCollection, ProfileMode};
+use haptics_core::config::{
+    CharacterParams, DspParams, HapticProfile, ProfileCollection, ProfileMode,
+};
 use haptics_core::ports::{AudioTarget, HapticError};
 use haptics_core::profiles::DEFAULT_PROFILE_NAME;
 use serde::{Deserialize, Serialize};
@@ -35,11 +37,20 @@ struct ProfileEntryDto {
     intensity: u8,
     light_waveform_id: u8,
     heavy_waveform_id: u8,
+    character_enabled: bool,
+    sharp_waveform_id: u8,
+    damp_waveform_id: u8,
+    sustained_waveform_id: u8,
+    sharp_max_ratio: f32,
+    sustain_min_ratio: f32,
+    tail_sustain_ratio: f32,
+    tail_hold_ms: u32,
 }
 
 impl Default for ProfileEntryDto {
     fn default() -> Self {
         let d = DspParams::default();
+        let c = d.character;
         Self {
             enabled: d.enabled,
             match_executables: Vec::new(),
@@ -50,6 +61,14 @@ impl Default for ProfileEntryDto {
             intensity: d.intensity,
             light_waveform_id: d.light_waveform_id,
             heavy_waveform_id: d.heavy_waveform_id,
+            character_enabled: c.enabled,
+            sharp_waveform_id: c.sharp_waveform_id,
+            damp_waveform_id: c.damp_waveform_id,
+            sustained_waveform_id: c.sustained_waveform_id,
+            sharp_max_ratio: c.sharp_max_ratio,
+            sustain_min_ratio: c.sustain_min_ratio,
+            tail_sustain_ratio: c.tail_sustain_ratio,
+            tail_hold_ms: c.tail_hold_ms,
         }
     }
 }
@@ -152,6 +171,16 @@ fn entry_to_domain(name: String, e: ProfileEntryDto) -> HapticProfile {
             intensity: e.intensity,
             light_waveform_id: e.light_waveform_id,
             heavy_waveform_id: e.heavy_waveform_id,
+            character: CharacterParams {
+                enabled: e.character_enabled,
+                sharp_waveform_id: e.sharp_waveform_id,
+                damp_waveform_id: e.damp_waveform_id,
+                sustained_waveform_id: e.sustained_waveform_id,
+                sharp_max_ratio: e.sharp_max_ratio,
+                sustain_min_ratio: e.sustain_min_ratio,
+                tail_sustain_ratio: e.tail_sustain_ratio,
+                tail_hold_ms: e.tail_hold_ms,
+            },
         }
         .clamped(),
     }
@@ -159,6 +188,7 @@ fn entry_to_domain(name: String, e: ProfileEntryDto) -> HapticProfile {
 
 fn domain_to_entry(profile: HapticProfile) -> ProfileEntryDto {
     let d = profile.dsp.clamped();
+    let c = d.character;
     ProfileEntryDto {
         enabled: d.enabled,
         match_executables: profile.match_executables,
@@ -169,6 +199,14 @@ fn domain_to_entry(profile: HapticProfile) -> ProfileEntryDto {
         intensity: d.intensity,
         light_waveform_id: d.light_waveform_id,
         heavy_waveform_id: d.heavy_waveform_id,
+        character_enabled: c.enabled,
+        sharp_waveform_id: c.sharp_waveform_id,
+        damp_waveform_id: c.damp_waveform_id,
+        sustained_waveform_id: c.sustained_waveform_id,
+        sharp_max_ratio: c.sharp_max_ratio,
+        sustain_min_ratio: c.sustain_min_ratio,
+        tail_sustain_ratio: c.tail_sustain_ratio,
+        tail_hold_ms: c.tail_hold_ms,
     }
 }
 

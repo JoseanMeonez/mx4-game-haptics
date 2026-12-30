@@ -30,6 +30,21 @@ impl OnsetDetector {
         (self.fast_env - self.slow_env).max(0.0)
     }
 
+    /// Fast (~12 ms) envelope level used as the sustain reference.
+    pub fn fast_envelope(&self) -> f32 {
+        self.fast_env
+    }
+
+    /// `slow / fast` ratio in `0..=1`: low on sudden attacks, high on gradual swells
+    /// and on onsets riding over an already-loud sustained bed.
+    pub fn slow_over_fast(&self) -> f32 {
+        if self.fast_env <= f32::EPSILON {
+            0.0
+        } else {
+            (self.slow_env / self.fast_env).clamp(0.0, 1.0)
+        }
+    }
+
     pub fn reset(&mut self) {
         self.fast_env = 0.0;
         self.slow_env = 0.0;

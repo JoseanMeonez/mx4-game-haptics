@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use haptics_core::config::{AtomicConfig, DspParams, ProfileMode};
+use haptics_core::config::{AtomicConfig, CharacterParams, DspParams, ProfileMode};
 use haptics_core::engine::{audio_ring, HapticsWorker};
 use haptics_core::ports::{
     ActiveAppDetector, AudioSource, AudioTarget, ConnectionState, HapticError, HapticSink,
@@ -28,6 +28,7 @@ pub struct ListenOptions {
     pub duration_secs: Option<u64>,
     pub auto_profile: bool,
     pub profiles_file: Option<PathBuf>,
+    pub character: CharacterParams,
 }
 
 impl Default for ListenOptions {
@@ -42,6 +43,7 @@ impl Default for ListenOptions {
             duration_secs: None,
             auto_profile: false,
             profiles_file: None,
+            character: CharacterParams::default(),
         }
     }
 }
@@ -218,6 +220,7 @@ fn listen_params(opts: &ListenOptions) -> DspParams {
         threshold: opts.threshold,
         cooldown_ms: opts.cooldown_ms,
         intensity: opts.intensity,
+        character: opts.character,
         ..DspParams::default()
     }
 }

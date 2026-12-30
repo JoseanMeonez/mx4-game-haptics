@@ -6,6 +6,10 @@ use crate::config::ProfileCollection;
 pub enum ImpactLevel {
     Light,
     Heavy,
+    Sharp,
+    Damp,
+    Sustained,
+    Tail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

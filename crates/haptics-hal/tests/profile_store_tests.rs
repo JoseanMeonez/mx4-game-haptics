@@ -120,6 +120,46 @@ intensity = 250
 }
 
 #[test]
+fn parses_and_serializes_character_params() {
+    let raw = r#"
+active_mode = "auto"
+selected_profile = "default"
+audio_target = { kind = "system" }
+
+[profiles.default]
+character_enabled = true
+sharp_waveform_id = 0
+damp_waveform_id = 12
+sustained_waveform_id = 14
+sharp_max_ratio = 0.25
+sustain_min_ratio = 0.55
+tail_sustain_ratio = 0.7
+tail_hold_ms = 40
+"#;
+    let col = parse_profiles_toml(raw).expect("parse character params");
+    let dsp = &col.find_profile("default").expect("default").dsp;
+    assert!(dsp.character.enabled);
+    assert_eq!(dsp.character.sharp_waveform_id, 0);
+    assert_eq!(dsp.character.damp_waveform_id, 12);
+    assert_eq!(dsp.character.sustained_waveform_id, 14);
+    assert!((dsp.character.sharp_max_ratio - 0.25).abs() < f32::EPSILON);
+    assert!((dsp.character.sustain_min_ratio - 0.55).abs() < f32::EPSILON);
+    assert!((dsp.character.tail_sustain_ratio - 0.7).abs() < f32::EPSILON);
+    assert_eq!(dsp.character.tail_hold_ms, 40);
+
+    let serialized = serialize_profiles_toml(&col).expect("serialize");
+    let round = parse_profiles_toml(&serialized).expect("reparse");
+    assert_eq!(
+        round
+            .find_profile("default")
+            .expect("default")
+            .dsp
+            .character,
+        dsp.character
+    );
+}
+
+#[test]
 fn invalid_toml_returns_storage_error_and_default_path_matches_spec() {
     assert!(parse_profiles_toml("not = [valid toml").is_err());
     let default_path = default_profiles_path().expect("default path");

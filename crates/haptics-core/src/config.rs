@@ -17,6 +17,70 @@ pub const DEFAULT_COOLDOWN_MS: u32 = 40;
 pub const DEFAULT_INTENSITY: u8 = 80;
 pub const DEFAULT_LIGHT_WAVEFORM_ID: u8 = 4;
 pub const DEFAULT_HEAVY_WAVEFORM_ID: u8 = 1;
+pub const DEFAULT_SHARP_WAVEFORM_ID: u8 = 2;
+pub const DEFAULT_DAMP_WAVEFORM_ID: u8 = 3;
+pub const DEFAULT_SUSTAINED_WAVEFORM_ID: u8 = 9;
+pub const DEFAULT_SHARP_MAX_RATIO: f32 = 0.30;
+pub const DEFAULT_SUSTAIN_MIN_RATIO: f32 = 0.45;
+pub const DEFAULT_TAIL_SUSTAIN_RATIO: f32 = 0.60;
+pub const MIN_TAIL_HOLD_MS: u32 = 5;
+pub const MAX_TAIL_HOLD_MS: u32 = 250;
+pub const DEFAULT_TAIL_HOLD_MS: u32 = 35;
+
+/// Causal character-classification parameters: waveform IDs per attack class and
+/// thresholds over the slow/fast envelope ratio (0 = sudden, 1 = fully sustained).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CharacterParams {
+    pub enabled: bool,
+    pub sharp_waveform_id: u8,
+    pub damp_waveform_id: u8,
+    pub sustained_waveform_id: u8,
+    pub sharp_max_ratio: f32,
+    pub sustain_min_ratio: f32,
+    pub tail_sustain_ratio: f32,
+    pub tail_hold_ms: u32,
+}
+
+impl Default for CharacterParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            sharp_waveform_id: DEFAULT_SHARP_WAVEFORM_ID,
+            damp_waveform_id: DEFAULT_DAMP_WAVEFORM_ID,
+            sustained_waveform_id: DEFAULT_SUSTAINED_WAVEFORM_ID,
+            sharp_max_ratio: DEFAULT_SHARP_MAX_RATIO,
+            sustain_min_ratio: DEFAULT_SUSTAIN_MIN_RATIO,
+            tail_sustain_ratio: DEFAULT_TAIL_SUSTAIN_RATIO,
+            tail_hold_ms: DEFAULT_TAIL_HOLD_MS,
+        }
+    }
+}
+
+impl CharacterParams {
+    #[must_use]
+    pub fn clamped(self) -> Self {
+        Self {
+            enabled: self.enabled,
+            sharp_waveform_id: self.sharp_waveform_id,
+            damp_waveform_id: self.damp_waveform_id,
+            sustained_waveform_id: self.sustained_waveform_id,
+            sharp_max_ratio: clamp_finite(self.sharp_max_ratio, 0.0, 1.0, DEFAULT_SHARP_MAX_RATIO),
+            sustain_min_ratio: clamp_finite(
+                self.sustain_min_ratio,
+                0.0,
+                1.0,
+                DEFAULT_SUSTAIN_MIN_RATIO,
+            ),
+            tail_sustain_ratio: clamp_finite(
+                self.tail_sustain_ratio,
+                0.0,
+                1.0,
+                DEFAULT_TAIL_SUSTAIN_RATIO,
+            ),
+            tail_hold_ms: self.tail_hold_ms.clamp(MIN_TAIL_HOLD_MS, MAX_TAIL_HOLD_MS),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DspParams {
@@ -28,6 +92,7 @@ pub struct DspParams {
     pub intensity: u8,
     pub light_waveform_id: u8,
     pub heavy_waveform_id: u8,
+    pub character: CharacterParams,
 }
 
 impl Default for DspParams {
@@ -41,6 +106,7 @@ impl Default for DspParams {
             intensity: DEFAULT_INTENSITY,
             light_waveform_id: DEFAULT_LIGHT_WAVEFORM_ID,
             heavy_waveform_id: DEFAULT_HEAVY_WAVEFORM_ID,
+            character: CharacterParams::default(),
         }
     }
 }
@@ -72,6 +138,7 @@ impl DspParams {
             intensity: self.intensity.min(100),
             light_waveform_id: self.light_waveform_id,
             heavy_waveform_id: self.heavy_waveform_id,
+            character: self.character.clamped(),
         }
     }
 }
@@ -111,6 +178,7 @@ pub struct AtomicConfig {
     intensity: AtomicU8,
     light_waveform_id: AtomicU8,
     heavy_waveform_id: AtomicU8,
+    character: AtomicCharacter,
 }
 
 impl AtomicConfig {
@@ -126,6 +194,7 @@ impl AtomicConfig {
             intensity: AtomicU8::new(p.intensity),
             light_waveform_id: AtomicU8::new(p.light_waveform_id),
             heavy_waveform_id: AtomicU8::new(p.heavy_waveform_id),
+            character: AtomicCharacter::new(p.character),
         }
     }
 
@@ -146,6 +215,7 @@ impl AtomicConfig {
             .store(p.light_waveform_id, Ordering::Relaxed);
         self.heavy_waveform_id
             .store(p.heavy_waveform_id, Ordering::Relaxed);
+        self.character.update(p.character);
 
         ConfigChange {
             hardware_config_changed: prev_enabled != p.enabled || prev_intensity != p.intensity,
@@ -165,6 +235,66 @@ impl AtomicConfig {
             intensity: self.intensity.load(Ordering::Relaxed),
             light_waveform_id: self.light_waveform_id.load(Ordering::Relaxed),
             heavy_waveform_id: self.heavy_waveform_id.load(Ordering::Relaxed),
+            character: self.character.snapshot(),
+        }
+    }
+}
+
+struct AtomicCharacter {
+    enabled: AtomicBool,
+    sharp_waveform_id: AtomicU8,
+    damp_waveform_id: AtomicU8,
+    sustained_waveform_id: AtomicU8,
+    sharp_max_ratio_bits: AtomicU32,
+    sustain_min_ratio_bits: AtomicU32,
+    tail_sustain_ratio_bits: AtomicU32,
+    tail_hold_ms: AtomicU32,
+}
+
+impl AtomicCharacter {
+    fn new(c: CharacterParams) -> Self {
+        Self {
+            enabled: AtomicBool::new(c.enabled),
+            sharp_waveform_id: AtomicU8::new(c.sharp_waveform_id),
+            damp_waveform_id: AtomicU8::new(c.damp_waveform_id),
+            sustained_waveform_id: AtomicU8::new(c.sustained_waveform_id),
+            sharp_max_ratio_bits: AtomicU32::new(c.sharp_max_ratio.to_bits()),
+            sustain_min_ratio_bits: AtomicU32::new(c.sustain_min_ratio.to_bits()),
+            tail_sustain_ratio_bits: AtomicU32::new(c.tail_sustain_ratio.to_bits()),
+            tail_hold_ms: AtomicU32::new(c.tail_hold_ms),
+        }
+    }
+
+    fn update(&self, c: CharacterParams) {
+        let c = c.clamped();
+        self.enabled.store(c.enabled, Ordering::Relaxed);
+        self.sharp_waveform_id
+            .store(c.sharp_waveform_id, Ordering::Relaxed);
+        self.damp_waveform_id
+            .store(c.damp_waveform_id, Ordering::Relaxed);
+        self.sustained_waveform_id
+            .store(c.sustained_waveform_id, Ordering::Relaxed);
+        self.sharp_max_ratio_bits
+            .store(c.sharp_max_ratio.to_bits(), Ordering::Relaxed);
+        self.sustain_min_ratio_bits
+            .store(c.sustain_min_ratio.to_bits(), Ordering::Relaxed);
+        self.tail_sustain_ratio_bits
+            .store(c.tail_sustain_ratio.to_bits(), Ordering::Relaxed);
+        self.tail_hold_ms.store(c.tail_hold_ms, Ordering::Relaxed);
+    }
+
+    fn snapshot(&self) -> CharacterParams {
+        CharacterParams {
+            enabled: self.enabled.load(Ordering::Relaxed),
+            sharp_waveform_id: self.sharp_waveform_id.load(Ordering::Relaxed),
+            damp_waveform_id: self.damp_waveform_id.load(Ordering::Relaxed),
+            sustained_waveform_id: self.sustained_waveform_id.load(Ordering::Relaxed),
+            sharp_max_ratio: f32::from_bits(self.sharp_max_ratio_bits.load(Ordering::Relaxed)),
+            sustain_min_ratio: f32::from_bits(self.sustain_min_ratio_bits.load(Ordering::Relaxed)),
+            tail_sustain_ratio: f32::from_bits(
+                self.tail_sustain_ratio_bits.load(Ordering::Relaxed),
+            ),
+            tail_hold_ms: self.tail_hold_ms.load(Ordering::Relaxed),
         }
     }
 }
