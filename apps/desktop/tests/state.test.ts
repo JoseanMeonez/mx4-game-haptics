@@ -27,25 +27,37 @@ const BASE_DSP: LiveParamsDto = {
   intensity: 75,
   light_waveform_id: 4,
   heavy_waveform_id: 1,
+  character_enabled: true,
+  sharp_waveform_id: 2,
+  damp_waveform_id: 3,
+  sustained_waveform_id: 9,
+  sharp_max_ratio: 0.3,
+  sustain_min_ratio: 0.45,
+  tail_sustain_ratio: 0.6,
+  tail_hold_ms: 35,
+  sustain_lockout_ms: 300,
 };
 
 describe("desktop pure state helpers", () => {
   it("clamps live DSP parameters to core safety bounds", () => {
     const clamped = clampLiveParams({
+      ...BASE_DSP,
       enabled: true,
       lowpass_hz: 400,
       threshold: 0,
       heavy_threshold_multiplier: 99,
       cooldown_ms: 4,
       intensity: 150,
-      light_waveform_id: 4,
-      heavy_waveform_id: 1,
+      sharp_max_ratio: 9,
+      sustain_lockout_ms: 9999,
     });
     expect(clamped.lowpass_hz).toBe(160);
     expect(clamped.threshold).toBe(0.001);
     expect(clamped.heavy_threshold_multiplier).toBe(10);
     expect(clamped.cooldown_ms).toBe(16);
     expect(clamped.intensity).toBe(100);
+    expect(clamped.sharp_max_ratio).toBe(1);
+    expect(clamped.sustain_lockout_ms).toBe(2000);
   });
 
   it("formats waveform IDs and connection labels cleanly", () => {
@@ -158,7 +170,10 @@ describe("desktop pure state helpers", () => {
 
     expect(waveformRoleBadge(4, BASE_DSP)).toBe("L");
     expect(waveformRoleBadge(1, BASE_DSP)).toBe("H");
-    expect(waveformRoleBadge(2, BASE_DSP)).toBeNull();
+    expect(waveformRoleBadge(2, BASE_DSP)).toBe("Sh");
+    expect(waveformRoleBadge(3, BASE_DSP)).toBe("D");
+    expect(waveformRoleBadge(9, BASE_DSP)).toBe("Su");
+    expect(waveformRoleBadge(14, BASE_DSP)).toBeNull();
     expect(waveformRoleBadge(4, { ...BASE_DSP, heavy_waveform_id: 4 })).toBe("L·H");
   });
 });

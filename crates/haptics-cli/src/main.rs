@@ -73,7 +73,7 @@ fn parse_and_listen(args: &[String]) -> Result<(), String> {
 fn parse_character(args: &[String]) -> Result<CharacterParams, String> {
     let defaults = CharacterParams::default();
     Ok(CharacterParams {
-        enabled: has_flag(args, "--character"),
+        enabled: !has_flag(args, "--no-character"),
         sharp_waveform_id: parse_flag(args, "--sharp-id")?.unwrap_or(defaults.sharp_waveform_id),
         damp_waveform_id: parse_flag(args, "--damp-id")?.unwrap_or(defaults.damp_waveform_id),
         sustained_waveform_id: parse_flag(args, "--sustained-id")?
@@ -115,6 +115,6 @@ fn print_usage() {
         "  haptics-cli listen [--process <exe>] [--lowpass <hz>] [--threshold <f32>] [--cooldown <ms>] [--intensity <0..100>] [--duration-secs <n>] [--auto-profile] [--profiles-file <file>]"
     );
     println!(
-        "     [--character] [--sharp-id <u8>] [--damp-id <u8>] [--sustained-id <u8>] [--sharp-max <0..1>] [--sustain-min <0..1>] [--tail-ratio <0..1>] [--tail-ms <ms>] [--sustain-lockout <ms>]"
+        "     [--no-character] [--sharp-id <u8>] [--damp-id <u8>] [--sustained-id <u8>] [--sharp-max <0..1>] [--sustain-min <0..1>] [--tail-ratio <0..1>] [--tail-ms <ms>] [--sustain-lockout <ms>]"
     );
 }

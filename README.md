@@ -216,6 +216,8 @@ Pushing a `vX.Y.Z` tag (or manually running the **Release** workflow) builds all
 | Light waveform ID | **4** (`subtle_collision`) | firmware-discovered |
 | Heavy waveform ID | **1** (`damp_state_change`) | firmware-discovered |
 
+By default, events are classified by attack character (Soft/Sharp/Damp/Sustained using waveform IDs 4/2/3/9) with a 300 ms sustained-only lockout; the Light/Heavy IDs remain as the legacy fallback when character mode is disabled.
+
 All values are live-tunable from the desktop UI and written atomically to the DSP worker; only enable state and intensity changes trigger a hardware configuration sync.
 
 ## Cloud Gaming

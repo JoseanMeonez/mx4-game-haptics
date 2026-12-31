@@ -49,7 +49,8 @@ fn silence_emits_no_events() {
 
 #[test]
 fn moderate_burst_triggers_light_and_strong_burst_triggers_heavy() {
-    let params = DspParams::default();
+    let mut params = DspParams::default();
+    params.character.enabled = false;
 
     let mut light_proc = DspProcessor::new(SAMPLE_RATE);
     let light_events = collect_events(&mut light_proc, &params, 8, |idx| {

@@ -77,7 +77,7 @@ fn worker_dispatches_pulse_and_drains_rx_on_cadence() {
         worker.clock().0.store(step * 5, Ordering::Relaxed);
         let _ = worker.poll_once();
     }
-    assert_eq!(worker.sink().played, vec![1]);
+    assert_eq!(worker.sink().played, vec![2]);
     assert_eq!(worker.sink().drain_calls, 2);
 }
 
@@ -143,7 +143,7 @@ fn has_full_block_reflects_ring_availability_across_burst_drain() {
         let _ = worker.poll_once();
     }
     assert!(!worker.has_full_block());
-    assert_eq!(worker.sink().played, vec![1]);
+    assert_eq!(worker.sink().played, vec![2]);
 }
 
 #[test]

@@ -13,6 +13,15 @@ export interface LiveParamsDto {
   intensity: number;
   light_waveform_id: number;
   heavy_waveform_id: number;
+  character_enabled: boolean;
+  sharp_waveform_id: number;
+  damp_waveform_id: number;
+  sustained_waveform_id: number;
+  sharp_max_ratio: number;
+  sustain_min_ratio: number;
+  tail_sustain_ratio: number;
+  tail_hold_ms: number;
+  sustain_lockout_ms: number;
 }
 
 export interface ProfileDto {

@@ -26,11 +26,21 @@ export function renderWaveformGrid(
   const bindings = document.createElement("div");
   bindings.className = "binding-row";
   bindings.append(
-    buildBindingSelect("wf-light", "Light", discovered, params.light_waveform_id, (id) =>
+    buildBindingSelect("wf-soft", "Soft", discovered, params.light_waveform_id, (id) =>
       callbacks.onBindingChange({ ...params, light_waveform_id: id }),
     ),
-    buildBindingSelect("wf-heavy", "Heavy", discovered, params.heavy_waveform_id, (id) =>
-      callbacks.onBindingChange({ ...params, heavy_waveform_id: id }),
+    buildBindingSelect("wf-sharp", "Sharp", discovered, params.sharp_waveform_id, (id) =>
+      callbacks.onBindingChange({ ...params, sharp_waveform_id: id }),
+    ),
+    buildBindingSelect("wf-damp", "Damp", discovered, params.damp_waveform_id, (id) =>
+      callbacks.onBindingChange({ ...params, damp_waveform_id: id }),
+    ),
+    buildBindingSelect(
+      "wf-sustained",
+      "Sustained",
+      discovered,
+      params.sustained_waveform_id,
+      (id) => callbacks.onBindingChange({ ...params, sustained_waveform_id: id }),
     ),
   );
 

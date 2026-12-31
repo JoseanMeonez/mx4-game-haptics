@@ -48,7 +48,7 @@ fn synthetic_pipeline_emits_expected_pulses_and_stays_fast() {
     }
     let avg_us = start.elapsed().as_micros() / 100;
     assert_eq!(emitted, 1);
-    assert_eq!(worker.sink().played(), &[1]);
+    assert_eq!(worker.sink().played(), &[2]);
     assert_eq!(worker.sink().drain_count(), 25);
     assert!(
         avg_us < 1_000,

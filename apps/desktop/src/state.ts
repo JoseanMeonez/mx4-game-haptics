@@ -4,6 +4,11 @@ export type DspSliderKey =
   | "lowpass_hz"
   | "threshold"
   | "heavy_threshold_multiplier"
+  | "sharp_max_ratio"
+  | "sustain_min_ratio"
+  | "tail_sustain_ratio"
+  | "tail_hold_ms"
+  | "sustain_lockout_ms"
   | "cooldown_ms"
   | "intensity";
 
@@ -40,6 +45,46 @@ export const DSP_SLIDER_SPECS: readonly DspSliderSpec[] = [
     max: 10.0,
     step: 0.05,
     format: (v) => `${v.toFixed(2)}×`,
+  },
+  {
+    key: "sharp_max_ratio",
+    label: "Sharp Max Ratio",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    format: (v) => v.toFixed(2),
+  },
+  {
+    key: "sustain_min_ratio",
+    label: "Sustain Min Ratio",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    format: (v) => v.toFixed(2),
+  },
+  {
+    key: "tail_sustain_ratio",
+    label: "Tail Sustain Ratio",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    format: (v) => v.toFixed(2),
+  },
+  {
+    key: "tail_hold_ms",
+    label: "Tail Hold",
+    min: 5,
+    max: 250,
+    step: 1,
+    format: (v) => `${Math.round(v)} ms`,
+  },
+  {
+    key: "sustain_lockout_ms",
+    label: "Sustain Lockout",
+    min: 0,
+    max: 2000,
+    step: 10,
+    format: (v) => `${Math.round(v)} ms`,
   },
   {
     key: "cooldown_ms",
@@ -89,16 +134,29 @@ function clamp(value: number, min: number, max: number, fallback: number): numbe
   return Math.min(max, Math.max(min, value));
 }
 
+function waveformId(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
 export function clampLiveParams(params: LiveParamsDto): LiveParamsDto {
   return {
     enabled: params.enabled,
     lowpass_hz: clamp(params.lowpass_hz, 30, 160, 130),
-    threshold: clamp(params.threshold, 0.001, 1, 0.02),
+    threshold: clamp(params.threshold, 0.001, 1, 0.03),
     heavy_threshold_multiplier: clamp(params.heavy_threshold_multiplier, 1, 10, 1.75),
     cooldown_ms: Math.round(clamp(params.cooldown_ms, 16, 500, 40)),
     intensity: Math.round(clamp(params.intensity, 0, 100, 80)),
-    light_waveform_id: Math.max(0, Math.min(255, Math.round(params.light_waveform_id))),
-    heavy_waveform_id: Math.max(0, Math.min(255, Math.round(params.heavy_waveform_id))),
+    light_waveform_id: waveformId(params.light_waveform_id),
+    heavy_waveform_id: waveformId(params.heavy_waveform_id),
+    character_enabled: params.character_enabled,
+    sharp_waveform_id: waveformId(params.sharp_waveform_id),
+    damp_waveform_id: waveformId(params.damp_waveform_id),
+    sustained_waveform_id: waveformId(params.sustained_waveform_id),
+    sharp_max_ratio: clamp(params.sharp_max_ratio, 0, 1, 0.3),
+    sustain_min_ratio: clamp(params.sustain_min_ratio, 0, 1, 0.45),
+    tail_sustain_ratio: clamp(params.tail_sustain_ratio, 0, 1, 0.6),
+    tail_hold_ms: Math.round(clamp(params.tail_hold_ms, 5, 250, 35)),
+    sustain_lockout_ms: Math.round(clamp(params.sustain_lockout_ms, 0, 2000, 300)),
   };
 }
 
@@ -114,19 +172,14 @@ export function sliderFillPercent(value: number, min: number, max: number): numb
   return Math.round(Math.min(100, Math.max(0, ratio * 100)) * 10) / 10;
 }
 
-export function waveformRoleBadge(id: number, params: LiveParamsDto): "L" | "H" | "L·H" | null {
-  const isLight = params.light_waveform_id === id;
-  const isHeavy = params.heavy_waveform_id === id;
-  if (isLight && isHeavy) {
-    return "L·H";
-  }
-  if (isLight) {
-    return "L";
-  }
-  if (isHeavy) {
-    return "H";
-  }
-  return null;
+export function waveformRoleBadge(id: number, params: LiveParamsDto): string | null {
+  const roles: string[] = [];
+  if (params.light_waveform_id === id) roles.push("L");
+  if (params.heavy_waveform_id === id) roles.push("H");
+  if (params.sharp_waveform_id === id) roles.push("Sh");
+  if (params.damp_waveform_id === id) roles.push("D");
+  if (params.sustained_waveform_id === id) roles.push("Su");
+  return roles.length > 0 ? roles.join("·") : null;
 }
 
 export function formatConnectionLabel(connected: boolean, transport: string | null): string {

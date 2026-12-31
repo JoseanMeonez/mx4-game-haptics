@@ -47,7 +47,7 @@ pub struct CharacterParams {
 impl Default for CharacterParams {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             sharp_waveform_id: DEFAULT_SHARP_WAVEFORM_ID,
             damp_waveform_id: DEFAULT_DAMP_WAVEFORM_ID,
             sustained_waveform_id: DEFAULT_SUSTAINED_WAVEFORM_ID,
